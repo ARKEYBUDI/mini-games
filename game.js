@@ -2,44 +2,155 @@
   "use strict";
 
   // =========================================================
-  // KONFIGURASI & KONSTANTA GAME
+  // KONFIGURASI LAYAR PENUH STATIS (SINGLE-SCREEN 1600x900)
   // =========================================================
-  const CANVAS_W = 800;
-  const CANVAS_H = 600;
+  const VIEW_W = 1600;
+  const VIEW_H = 900;
 
   const PLAYER_RADIUS = 11;
-  const PLAYER_SPEED = 188;
+  const PLAYER_SPEED = 210;
+  const SNEAK_MULT = 0.56;
+  const HEAVY_DIAMOND_MULT = 0.86;
+
   const BOX_HALF_SIZE = 13;
   const BOX_MAX_DURATION = 2.0;
   const BOX_COOLDOWN = 3.0;
 
-  const SMOKE_DURATION = 3.8;
-  const SMOKE_RADIUS = 64;
+  const SMOKE_DURATION = 4.0;
+  const SMOKE_RADIUS = 72;
 
   const GUARD_RADIUS = 13;
   const DIAMOND_RADIUS = 14;
-  const SWITCH_RADIUS = 15;
+  const SWITCH_RADIUS = 16;
+  const TERMINAL_RADIUS = 18;
   const LASER_HIT_RADIUS = 9;
 
-  const STORAGE_RECORDS_KEY = "shadow_thief_records_v1";
-  const STORAGE_CUSTOM_LVL_KEY = "shadow_thief_custom_lvl_v1";
+  const STORAGE_RECORDS_KEY = "shadow_thief_records_v2";
+  const STORAGE_CUSTOM_LVL_KEY = "shadow_thief_custom_lvl_v3";
 
   const audio = window.ShadowAudio;
 
-  // =========================================================
-  // DEFINISI 5 LEVEL CAMPAIGN
-  // =========================================================
-  const OUTER_WALLS = [
-    { x: 0, y: 0, w: 800, h: 20, outer: true },
-    { x: 0, y: 580, w: 800, h: 20, outer: true },
-    { x: 0, y: 0, w: 20, h: 600, outer: true },
-    { x: 780, y: 0, w: 20, h: 600, outer: true },
-  ];
+  function makeOuterWalls(w, h) {
+    return [
+      { x: 0, y: 0, w, h: 20, outer: true },
+      { x: 0, y: h - 20, w, h: 20, outer: true },
+      { x: 0, y: 0, w: 20, h, outer: true },
+      { x: w - 20, y: 0, w: 20, h, outer: true },
+    ];
+  }
 
-  const LEVELS = [
+  // Menyesuaikan seluruh level ke kanvas satu layar penuh 1600x900 tanpa kamera bergerak
+  function fitLevelToSingleScreen(lvl, srcW, srcH, isHard) {
+    const sx = VIEW_W / srcW;
+    const sy = VIEW_H / srcH;
+    const sm = (sx + sy) * 0.5;
+
+    return {
+      ...lvl,
+      worldW: VIEW_W,
+      worldH: VIEW_H,
+      hardMode: isHard,
+      playerStart: {
+        x: Math.round(lvl.playerStart.x * sx),
+        y: Math.round(lvl.playerStart.y * sy),
+      },
+      exit: {
+        x: Math.round(lvl.exit.x * sx),
+        y: Math.round(lvl.exit.y * sy),
+        w: 64,
+        h: 64,
+      },
+      diamond: {
+        x: Math.round(lvl.diamond.x * sx),
+        y: Math.round(lvl.diamond.y * sy),
+      },
+      vaultDoor: lvl.vaultDoor
+        ? {
+            ...lvl.vaultDoor,
+            x: Math.round(lvl.vaultDoor.x * sx),
+            y: Math.round(lvl.vaultDoor.y * sy),
+            w: Math.max(24, Math.round(lvl.vaultDoor.w * sx)),
+            h: Math.max(24, Math.round(lvl.vaultDoor.h * sy)),
+            keypadX: Math.round(lvl.vaultDoor.keypadX * sx),
+            keypadY: Math.round(lvl.vaultDoor.keypadY * sy),
+          }
+        : null,
+      codeTerminals: (lvl.codeTerminals || []).map((t) => ({
+        ...t,
+        x: Math.round(t.x * sx),
+        y: Math.round(t.y * sy),
+      })),
+      carpets: (lvl.carpets || []).map((c) => ({
+        x: Math.round(c.x * sx),
+        y: Math.round(c.y * sy),
+        w: Math.round(c.w * sx),
+        h: Math.round(c.h * sy),
+      })),
+      walls: [
+        ...makeOuterWalls(VIEW_W, VIEW_H),
+        ...lvl.walls.slice(4).map((w) => ({
+          x: Math.round(w.x * sx),
+          y: Math.round(w.y * sy),
+          w: Math.max(24, Math.round(w.w * sx)),
+          h: Math.max(24, Math.round(w.h * sy)),
+        })),
+      ],
+      switches: (lvl.switches || []).map((s) => ({
+        ...s,
+        x: Math.round(s.x * sx),
+        y: Math.round(s.y * sy),
+      })),
+      lasers: (lvl.lasers || []).map((l) => ({
+        ...l,
+        x1: Math.round(l.x1 * sx),
+        y1: Math.round(l.y1 * sy),
+        x2: Math.round(l.x2 * sx),
+        y2: Math.round(l.y2 * sy),
+      })),
+      guards: (lvl.guards || []).map((g) => ({
+        ...g,
+        speed: Math.round(g.speed * (isHard ? 1.0 : 1.32)),
+        range: Math.round(g.range * sm),
+        waypoints: g.waypoints.map((wp) => ({
+          x: Math.round(wp.x * sx),
+          y: Math.round(wp.y * sy),
+        })),
+      })),
+      cctvs: (lvl.cctvs || []).map((c) => {
+        const mx =
+          c.mountX <= 20
+            ? 20
+            : c.mountX >= srcW - 20
+            ? VIEW_W - 20
+            : Math.round(c.mountX * sx);
+        const my =
+          c.mountY <= 20
+            ? 20
+            : c.mountY >= srcH - 20
+            ? VIEW_H - 20
+            : Math.round(c.mountY * sy);
+        const dx = c.originX - c.mountX;
+        const dy = c.originY - c.mountY;
+        return {
+          ...c,
+          mountX: mx,
+          mountY: my,
+          originX: mx + Math.sign(dx) * 5,
+          originY: my + Math.sign(dy) * 5,
+          range: Math.round(c.range * sm),
+        };
+      }),
+    };
+  }
+
+  // =========================================================
+  // DEFINISI LEVEL 1-5 (ACT I: GALLERY) & LEVEL 6-10 (ACT II: HARD VAULTS)
+  // =========================================================
+  const CLASSIC_LEVELS_RAW = [
     // LEVEL 1: THE LOBBY
     {
       name: "The Lobby",
+      objectiveText: "OBJEKTIF: Ambil Berlian di ruang timur lalu kembali ke Exit",
       panicOnDiamond: false,
       playerStart: { x: 66, y: 530 },
       exit: { x: 36, y: 500, w: 60, h: 60 },
@@ -50,7 +161,7 @@
         { x: 688, y: 75, w: 64, h: 225 },
       ],
       walls: [
-        ...OUTER_WALLS,
+        ...makeOuterWalls(800, 600),
         { x: 155, y: 120, w: 22, h: 350 },
         { x: 255, y: 110, w: 110, h: 125 },
         { x: 455, y: 110, w: 110, h: 125 },
@@ -96,10 +207,10 @@
         },
       ],
     },
-
     // LEVEL 2: LASER CORRIDOR
     {
       name: "Laser Corridor",
+      objectiveText: "OBJEKTIF: Lewati 2 laser berkedip (1.5d) untuk mencuri Berlian",
       panicOnDiamond: false,
       playerStart: { x: 66, y: 70 },
       exit: { x: 36, y: 40, w: 60, h: 60 },
@@ -109,7 +220,7 @@
         { x: 642, y: 60, w: 66, h: 470 },
       ],
       walls: [
-        ...OUTER_WALLS,
+        ...makeOuterWalls(800, 600),
         { x: 20, y: 125, w: 78, h: 22 },
         { x: 230, y: 20, w: 22, h: 210 },
         { x: 230, y: 330, w: 22, h: 250 },
@@ -188,10 +299,10 @@
         },
       ],
     },
-
     // LEVEL 3: THE SWITCH VAULT
     {
       name: "The Switch Vault",
+      objectiveText: "OBJEKTIF: Injak Saklar di sisi barat untuk mematikan laser brankas",
       panicOnDiamond: false,
       playerStart: { x: 400, y: 535 },
       exit: { x: 370, y: 505, w: 60, h: 60 },
@@ -201,7 +312,7 @@
         { x: 185, y: 276, w: 555, h: 48 },
       ],
       walls: [
-        ...OUTER_WALLS,
+        ...makeOuterWalls(800, 600),
         { x: 20, y: 195, w: 150, h: 22 },
         { x: 20, y: 385, w: 150, h: 22 },
         { x: 615, y: 195, w: 165, h: 22 },
@@ -211,13 +322,7 @@
         { x: 477, y: 255, w: 48, h: 90 },
       ],
       switches: [
-        {
-          id: "vaultGate",
-          x: 92,
-          y: 325,
-          color: "#f59e0b",
-          label: "GATE",
-        },
+        { id: "vaultGate", x: 92, y: 325, color: "#f59e0b", label: "GATE" },
       ],
       lasers: [
         {
@@ -281,10 +386,10 @@
         },
       ],
     },
-
     // LEVEL 4: CROSSFIRE GALLERY
     {
       name: "Crossfire Gallery",
+      objectiveText: "OBJEKTIF: Tembus labirin 3 penjaga dan gelombang 3 laser berwaktu",
       panicOnDiamond: false,
       playerStart: { x: 63, y: 533 },
       exit: { x: 34, y: 504, w: 58, h: 58 },
@@ -295,7 +400,7 @@
         { x: 695, y: 65, w: 58, h: 460 },
       ],
       walls: [
-        ...OUTER_WALLS,
+        ...makeOuterWalls(800, 600),
         { x: 20, y: 290, w: 52, h: 22 },
         { x: 165, y: 115, w: 22, h: 465 },
         { x: 335, y: 20, w: 22, h: 205 },
@@ -407,10 +512,10 @@
         },
       ],
     },
-
     // LEVEL 5: THE GRAND HEIST
     {
       name: "The Grand Heist",
+      objectiveText: "OBJEKTIF: Matikan 2 Saklar Laser dan waspadai PANIC MODE saat kabur",
       panicOnDiamond: true,
       playerStart: { x: 400, y: 538 },
       exit: { x: 370, y: 510, w: 60, h: 56 },
@@ -420,7 +525,7 @@
         { x: 195, y: 225, w: 410, h: 50 },
       ],
       walls: [
-        ...OUTER_WALLS,
+        ...makeOuterWalls(800, 600),
         { x: 310, y: 20, w: 22, h: 175 },
         { x: 468, y: 20, w: 22, h: 175 },
         { x: 165, y: 155, w: 22, h: 275 },
@@ -429,20 +534,8 @@
         { x: 440, y: 315, w: 85, h: 80 },
       ],
       switches: [
-        {
-          id: "swWest",
-          x: 54,
-          y: 58,
-          color: "#f59e0b",
-          label: "SW-A",
-        },
-        {
-          id: "swEast",
-          x: 746,
-          y: 58,
-          color: "#c084fc",
-          label: "SW-B",
-        },
+        { id: "swWest", x: 54, y: 58, color: "#f59e0b", label: "SW-A" },
+        { id: "swEast", x: 746, y: 58, color: "#c084fc", label: "SW-B" },
       ],
       lasers: [
         {
@@ -541,7 +634,694 @@
   ];
 
   // =========================================================
-  // PENYIMPANAN LOCALSTORAGE (BEST TIME & CUSTOM LEVEL)
+  // 5 LEVEL BARU — ACT II: HARD VAULTS (PETA LUAS 1480x940 - 1600x1040)
+  // =========================================================
+  const HARD_VAULT_LEVELS = [
+    // -------------------------------------------------------
+    // LEVEL 6: THE CODE BREAKER (1480 x 940)
+    // Mekanik Unik: Kumpulkan 3 Digit Kode PIN dari Terminal Komputer
+    // lalu masukkan di Keypad Pintu Brankas Baja! Penjaga curiga (?) pada kardus.
+    // -------------------------------------------------------
+    {
+      name: "The Code Breaker",
+      worldW: 1480,
+      worldH: 940,
+      hardMode: true,
+      suspiciousAI: true,
+      smokeCount: 1,
+      panicOnDiamond: false,
+      playerStart: { x: 100, y: 845 },
+      exit: { x: 68, y: 813, w: 64, h: 64 },
+      diamond: { x: 1365, y: 470 },
+      // Pintu Brankas Baja yang menghalangi ruang berlian timur
+      vaultDoor: {
+        x: 1210,
+        y: 380,
+        w: 26,
+        h: 180,
+        keypadX: 1185,
+        keypadY: 470,
+        requiresPin: true,
+        requiresKeycard: false,
+      },
+      codeTerminals: [
+        { x: 130, y: 120, label: "PIN-1" },
+        { x: 740, y: 130, label: "PIN-2" },
+        { x: 740, y: 815, label: "PIN-3" },
+      ],
+      carpets: [
+        { x: 180, y: 440, w: 1010, h: 60 },
+        { x: 710, y: 160, w: 60, h: 620 },
+      ],
+      walls: [
+        ...makeOuterWalls(1480, 940),
+        // Ruang Komputer 1 (Barat Laut)
+        { x: 260, y: 20, w: 26, h: 250 },
+        { x: 20, y: 350, w: 266, h: 26 },
+        // Sekat Barat Daya
+        { x: 260, y: 580, w: 26, h: 220 },
+        // Ruang Arsip Tengah Atas & Bawah
+        { x: 540, y: 140, w: 26, h: 230 },
+        { x: 914, y: 140, w: 26, h: 230 },
+        { x: 540, y: 570, w: 26, h: 230 },
+        { x: 914, y: 570, w: 26, h: 230 },
+        // Pilar Pelindung Atrium Tengah
+        { x: 695, y: 425, w: 90, h: 90 },
+        // Brankas Baja Timur (tertutup rapat kecuali lewat Pintu Brankas y:380..560)
+        { x: 1210, y: 20, w: 26, h: 360 },
+        { x: 1210, y: 560, w: 26, h: 360 },
+      ],
+      switches: [],
+      lasers: [
+        {
+          x1: 566,
+          y1: 240,
+          x2: 914,
+          y2: 240,
+          type: "timed",
+          onDuration: 1.6,
+          offDuration: 1.6,
+          phaseOffset: 0,
+        },
+        {
+          x1: 566,
+          y1: 700,
+          x2: 914,
+          y2: 700,
+          type: "timed",
+          onDuration: 1.6,
+          offDuration: 1.6,
+          phaseOffset: 0.8,
+        },
+      ],
+      guards: [
+        // Penjaga Sayap Barat
+        {
+          speed: 148,
+          fov: (48 * Math.PI) / 180,
+          range: 265,
+          waypoints: [
+            { x: 400, y: 110 },
+            { x: 400, y: 830 },
+            { x: 400, y: 480 },
+            { x: 130, y: 480 },
+            { x: 400, y: 480 },
+          ],
+        },
+        // Penjaga Lingkar Tengah
+        {
+          speed: 155,
+          fov: (48 * Math.PI) / 180,
+          range: 270,
+          waypoints: [
+            { x: 625, y: 310 },
+            { x: 855, y: 310 },
+            { x: 855, y: 630 },
+            { x: 625, y: 630 },
+          ],
+        },
+        // Penjaga Koridor Brankas Timur
+        {
+          speed: 162,
+          fov: (50 * Math.PI) / 180,
+          range: 280,
+          waypoints: [
+            { x: 1070, y: 110 },
+            { x: 1070, y: 830 },
+          ],
+        },
+      ],
+      cctvs: [
+        {
+          mountX: 20,
+          mountY: 220,
+          originX: 25,
+          originY: 220,
+          baseAngle: -0.35,
+          sweepHalfAngle: 0.65,
+          sweepSpeed: 1.3,
+          phase: 0,
+          fov: (42 * Math.PI) / 180,
+          range: 245,
+        },
+        {
+          mountX: 1210,
+          mountY: 220,
+          originX: 1205,
+          originY: 220,
+          baseAngle: Math.PI,
+          sweepHalfAngle: 0.68,
+          sweepSpeed: 1.4,
+          phase: 1.0,
+          fov: (44 * Math.PI) / 180,
+          range: 275,
+        },
+      ],
+    },
+
+    // -------------------------------------------------------
+    // LEVEL 7: ACOUSTIC HALL (1480 x 940)
+    // Mekanik Unik: Lantai Marmer Ber-sensor Suara!
+    // Lari di marmer memicu gelombang suara yang memancing penjaga menoleh.
+    // Jalan di Karpet Merah atau tahan SHIFT (Endap) = 100% Senyap!
+    // -------------------------------------------------------
+    {
+      name: "Acoustic Hall",
+      worldW: 1480,
+      worldH: 940,
+      hardMode: true,
+      suspiciousAI: true,
+      acousticFloor: true,
+      smokeCount: 1,
+      panicOnDiamond: false,
+      playerStart: { x: 105, y: 470 },
+      exit: { x: 73, y: 438, w: 64, h: 64 },
+      diamond: { x: 1360, y: 470 },
+      // Pulau-pulau Karpet Merah Peredam Langkah Kaki
+      carpets: [
+        { x: 55, y: 310, w: 150, h: 320 },
+        { x: 290, y: 110, w: 320, h: 75 },
+        { x: 290, y: 755, w: 320, h: 75 },
+        { x: 525, y: 275, w: 90, h: 390 },
+        { x: 790, y: 110, w: 330, h: 75 },
+        { x: 790, y: 755, w: 330, h: 75 },
+        { x: 1030, y: 275, w: 90, h: 390 },
+        { x: 1285, y: 330, w: 140, h: 280 },
+      ],
+      walls: [
+        ...makeOuterWalls(1480, 940),
+        // Sekat Foyer Barat
+        { x: 225, y: 210, w: 26, h: 200 },
+        { x: 225, y: 530, w: 26, h: 200 },
+        // Sekat Akustik Tengah 1
+        { x: 465, y: 220, w: 26, h: 500 },
+        // Sekat Akustik Tengah 2
+        { x: 710, y: 20, w: 26, h: 350 },
+        { x: 710, y: 570, w: 26, h: 350 },
+        // Sekat Akustik Tengah 3
+        { x: 960, y: 220, w: 26, h: 500 },
+        // Dinding Ruang Berlian Timur
+        { x: 1225, y: 140, w: 26, h: 250 },
+        { x: 1225, y: 550, w: 26, h: 250 },
+      ],
+      switches: [
+        { id: "acSwitch", x: 845, y: 470, color: "#38bdf8", label: "MUTE-GATE" },
+      ],
+      lasers: [
+        {
+          x1: 1238,
+          y1: 390,
+          x2: 1238,
+          y2: 550,
+          type: "switch",
+          switchId: "acSwitch",
+          color: "#38bdf8",
+        },
+      ],
+      guards: [
+        {
+          speed: 146,
+          fov: (48 * Math.PI) / 180,
+          range: 260,
+          waypoints: [
+            { x: 350, y: 145 },
+            { x: 350, y: 795 },
+          ],
+        },
+        {
+          speed: 152,
+          fov: (48 * Math.PI) / 180,
+          range: 265,
+          waypoints: [
+            { x: 590, y: 795 },
+            { x: 590, y: 145 },
+          ],
+        },
+        {
+          speed: 156,
+          fov: (50 * Math.PI) / 180,
+          range: 265,
+          waypoints: [
+            { x: 845, y: 145 },
+            { x: 845, y: 795 },
+          ],
+        },
+        {
+          speed: 162,
+          fov: (50 * Math.PI) / 180,
+          range: 270,
+          waypoints: [
+            { x: 1100, y: 795 },
+            { x: 1100, y: 145 },
+          ],
+        },
+      ],
+      cctvs: [
+        {
+          mountX: 710,
+          mountY: 370,
+          originX: 705,
+          originY: 370,
+          baseAngle: Math.PI,
+          sweepHalfAngle: 0.65,
+          sweepSpeed: 1.35,
+          phase: 0,
+          fov: (44 * Math.PI) / 180,
+          range: 230,
+        },
+        {
+          mountX: 1460,
+          mountY: 470,
+          originX: 1455,
+          originY: 470,
+          baseAngle: Math.PI,
+          sweepHalfAngle: 0.72,
+          sweepSpeed: 1.4,
+          phase: 1.1,
+          fov: (46 * Math.PI) / 180,
+          range: 245,
+        },
+      ],
+    },
+
+    // -------------------------------------------------------
+    // LEVEL 8: THE PICKPOCKET (1520 x 960)
+    // Mekanik Unik: Mencopet Master Keycard dari Sabuk Kepala Sekuriti!
+    // Ikuti dari belakang selama 1.1 detik untuk mengambil Keycard Emas.
+    // -------------------------------------------------------
+    {
+      name: "The Pickpocket",
+      worldW: 1520,
+      worldH: 960,
+      hardMode: true,
+      suspiciousAI: true,
+      smokeCount: 2,
+      panicOnDiamond: false,
+      playerStart: { x: 110, y: 480 },
+      exit: { x: 78, y: 448, w: 64, h: 64 },
+      diamond: { x: 1385, y: 480 },
+      vaultDoor: {
+        x: 1235,
+        y: 385,
+        w: 26,
+        h: 190,
+        keypadX: 1210,
+        keypadY: 480,
+        requiresPin: false,
+        requiresKeycard: true,
+      },
+      carpets: [
+        { x: 430, y: 210, w: 620, h: 64 },
+        { x: 430, y: 686, w: 620, h: 64 },
+        { x: 430, y: 210, w: 64, h: 540 },
+        { x: 986, y: 210, w: 64, h: 540 },
+      ],
+      walls: [
+        ...makeOuterWalls(1520, 960),
+        // Sekat Barat
+        { x: 240, y: 150, w: 26, h: 240 },
+        { x: 240, y: 570, w: 26, h: 240 },
+        // Blok Tengah tempat Kepala Sekuriti berpatroli memutarinya
+        { x: 560, y: 340, w: 360, h: 110 },
+        { x: 560, y: 510, w: 360, h: 110 },
+        // Dinding Brankas Biometrik Timur
+        { x: 1235, y: 20, w: 26, h: 365 },
+        { x: 1235, y: 575, w: 26, h: 365 },
+      ],
+      switches: [],
+      lasers: [
+        {
+          x1: 560,
+          y1: 480,
+          x2: 920,
+          y2: 480,
+          type: "timed",
+          onDuration: 1.5,
+          offDuration: 1.6,
+          phaseOffset: 0.3,
+        },
+      ],
+      guards: [
+        // KEPALA SEKURITI (WARDEN) — Membawa Keycard Emas di pinggangnya!
+        {
+          type: "warden",
+          hasKeycard: true,
+          speed: 134,
+          fov: (52 * Math.PI) / 180,
+          range: 275,
+          waypoints: [
+            { x: 462, y: 242 },
+            { x: 1018, y: 242 },
+            { x: 1018, y: 718 },
+            { x: 462, y: 718 },
+          ],
+        },
+        // Penjaga Sayap Utara
+        {
+          speed: 154,
+          fov: (48 * Math.PI) / 180,
+          range: 255,
+          waypoints: [
+            { x: 340, y: 95 },
+            { x: 1130, y: 95 },
+          ],
+        },
+        // Penjaga Sayap Selatan
+        {
+          speed: 154,
+          fov: (48 * Math.PI) / 180,
+          range: 255,
+          waypoints: [
+            { x: 1130, y: 865 },
+            { x: 340, y: 865 },
+          ],
+        },
+      ],
+      cctvs: [
+        {
+          mountX: 266,
+          mountY: 270,
+          originX: 271,
+          originY: 270,
+          baseAngle: 0,
+          sweepHalfAngle: 0.65,
+          sweepSpeed: 1.35,
+          phase: 0,
+          fov: (42 * Math.PI) / 180,
+          range: 230,
+        },
+        {
+          mountX: 1235,
+          mountY: 240,
+          originX: 1230,
+          originY: 240,
+          baseAngle: Math.PI,
+          sweepHalfAngle: 0.65,
+          sweepSpeed: 1.35,
+          phase: 1.2,
+          fov: (42 * Math.PI) / 180,
+          range: 240,
+        },
+      ],
+    },
+
+    // -------------------------------------------------------
+    // LEVEL 9: BLACKOUT & THERMAL (1540 x 980)
+    // Mekanik Unik: Mati Lampu (Fog of War) + Penjaga Thermal Ungu
+    // (Menembus Kardus!) + Saklar Hitung Mundur (8.5 detik tik-tok!)
+    // -------------------------------------------------------
+    {
+      name: "Blackout & Thermal",
+      worldW: 1540,
+      worldH: 980,
+      hardMode: true,
+      suspiciousAI: true,
+      fogOfWar: true,
+      smokeCount: 2,
+      panicOnDiamond: false,
+      playerStart: { x: 105, y: 865 },
+      exit: { x: 73, y: 833, w: 64, h: 64 },
+      diamond: { x: 1410, y: 125 },
+      carpets: [
+        { x: 180, y: 460, w: 1120, h: 60 },
+        { x: 740, y: 120, w: 60, h: 740 },
+      ],
+      walls: [
+        ...makeOuterWalls(1540, 980),
+        // Sekat Labirin Gelap Barat
+        { x: 250, y: 200, w: 26, h: 560 },
+        { x: 480, y: 20, w: 26, h: 360 },
+        { x: 480, y: 560, w: 26, h: 400 },
+        // Pilar-pilar Bayangan Tengah (tempat bersembunyi dari senter Thermal!)
+        { x: 680, y: 240, w: 160, h: 90 },
+        { x: 680, y: 630, w: 160, h: 90 },
+        // Sekat Timur
+        { x: 1020, y: 180, w: 26, h: 600 },
+        // Ruang Brankas Timur Laut
+        { x: 1265, y: 20, w: 26, h: 250 },
+        { x: 1265, y: 270, w: 135, h: 26 },
+      ],
+      switches: [
+        {
+          id: "timedVault",
+          x: 1145,
+          y: 490,
+          color: "#c084fc",
+          label: "TIMER 9d",
+          timedDuration: 9.0,
+        },
+      ],
+      lasers: [
+        {
+          x1: 1400,
+          y1: 283,
+          x2: 1520,
+          y2: 283,
+          type: "switch",
+          switchId: "timedVault",
+          color: "#c084fc",
+        },
+      ],
+      guards: [
+        // PENJAGA THERMAL 1 (Senter ungu menembus Kardus!)
+        {
+          type: "thermal",
+          speed: 146,
+          fov: (46 * Math.PI) / 180,
+          range: 265,
+          waypoints: [
+            { x: 365, y: 120 },
+            { x: 365, y: 860 },
+          ],
+        },
+        // PENJAGA THERMAL 2 (Patroli Tengah)
+        {
+          type: "thermal",
+          speed: 152,
+          fov: (48 * Math.PI) / 180,
+          range: 275,
+          waypoints: [
+            { x: 585, y: 130 },
+            { x: 930, y: 130 },
+            { x: 930, y: 840 },
+            { x: 585, y: 840 },
+          ],
+        },
+        // Penjaga Biasa Timur
+        {
+          speed: 156,
+          fov: (48 * Math.PI) / 180,
+          range: 265,
+          waypoints: [
+            { x: 1145, y: 120 },
+            { x: 1145, y: 860 },
+          ],
+        },
+      ],
+      cctvs: [
+        {
+          mountX: 480,
+          mountY: 380,
+          originX: 475,
+          originY: 380,
+          baseAngle: Math.PI,
+          sweepHalfAngle: 0.65,
+          sweepSpeed: 1.35,
+          phase: 0,
+          fov: (42 * Math.PI) / 180,
+          range: 220,
+        },
+        {
+          mountX: 1265,
+          mountY: 200,
+          originX: 1260,
+          originY: 200,
+          baseAngle: Math.PI,
+          sweepHalfAngle: 0.68,
+          sweepSpeed: 1.4,
+          phase: 0.8,
+          fov: (42 * Math.PI) / 180,
+          range: 230,
+        },
+      ],
+    },
+
+    // -------------------------------------------------------
+    // LEVEL 10: THE VAULT FINALE (1600 x 1040)
+    // Mekanik Puncak: 2 Kode PIN + Copet Keycard Komandan Thermal +
+    // Saklar Waktu + Beban Berlian Mahkota (-14% speed) + Panic Mode!
+    // -------------------------------------------------------
+    {
+      name: "The Vault Finale",
+      worldW: 1600,
+      worldH: 1040,
+      hardMode: true,
+      suspiciousAI: true,
+      acousticFloor: true,
+      heavyDiamond: true,
+      panicOnDiamond: true,
+      smokeCount: 2,
+      playerStart: { x: 800, y: 950 },
+      exit: { x: 768, y: 918, w: 64, h: 64 },
+      diamond: { x: 800, y: 125 },
+      vaultDoor: {
+        x: 705,
+        y: 265,
+        w: 190,
+        h: 26,
+        keypadX: 800,
+        keypadY: 312,
+        requiresPin: true,
+        requiresKeycard: true,
+      },
+      codeTerminals: [
+        { x: 125, y: 125, label: "PIN-A" },
+        { x: 1475, y: 125, label: "PIN-B" },
+      ],
+      carpets: [
+        { x: 768, y: 310, w: 64, h: 600 },
+        { x: 120, y: 500, w: 1360, h: 64 },
+        { x: 350, y: 120, w: 64, h: 780 },
+        { x: 1186, y: 120, w: 64, h: 780 },
+      ],
+      walls: [
+        ...makeOuterWalls(1600, 1040),
+        // Brankas Mahkota Utara Tengah (x: 680..920, y: 20..291)
+        { x: 679, y: 20, w: 26, h: 271 },
+        { x: 895, y: 20, w: 26, h: 271 },
+        // Sekat Sayap Barat
+        { x: 255, y: 180, w: 26, h: 250 },
+        { x: 255, y: 590, w: 26, h: 260 },
+        // Sekat Sayap Timur
+        { x: 1319, y: 180, w: 26, h: 250 },
+        { x: 1319, y: 590, w: 26, h: 260 },
+        // 4 Etalase Pelindung Atrium Utama
+        { x: 510, y: 355, w: 120, h: 95 },
+        { x: 970, y: 355, w: 120, h: 95 },
+        { x: 510, y: 630, w: 120, h: 100 },
+        { x: 970, y: 630, w: 120, h: 100 },
+      ],
+      switches: [
+        {
+          id: "finaleTimer",
+          x: 800,
+          y: 440,
+          color: "#f59e0b",
+          label: "LASER 10d",
+          timedDuration: 10.0,
+        },
+      ],
+      lasers: [
+        {
+          x1: 705,
+          y1: 205,
+          x2: 895,
+          y2: 205,
+          type: "switch",
+          switchId: "finaleTimer",
+          color: "#f59e0b",
+        },
+      ],
+      guards: [
+        // KOMANDAN THERMAL & PEMBAWA KEYCARD (Patroli Lingkar Tengah)
+        {
+          type: "thermal",
+          hasKeycard: true,
+          speed: 136,
+          fov: (50 * Math.PI) / 180,
+          range: 275,
+          waypoints: [
+            { x: 440, y: 322 },
+            { x: 1160, y: 322 },
+            { x: 1160, y: 790 },
+            { x: 440, y: 790 },
+          ],
+        },
+        // Penjaga Sayap Barat
+        {
+          speed: 148,
+          fov: (48 * Math.PI) / 180,
+          range: 260,
+          waypoints: [
+            { x: 145, y: 910 },
+            { x: 145, y: 110 },
+            { x: 382, y: 110 },
+            { x: 382, y: 910 },
+          ],
+        },
+        // Penjaga Sayap Timur
+        {
+          speed: 148,
+          fov: (48 * Math.PI) / 180,
+          range: 260,
+          waypoints: [
+            { x: 1455, y: 110 },
+            { x: 1455, y: 910 },
+            { x: 1218, y: 910 },
+            { x: 1218, y: 110 },
+          ],
+        },
+        // Penjaga Koridor Tengah
+        {
+          speed: 144,
+          fov: (48 * Math.PI) / 180,
+          range: 255,
+          waypoints: [
+            { x: 450, y: 532 },
+            { x: 1150, y: 532 },
+          ],
+        },
+      ],
+      cctvs: [
+        {
+          mountX: 255,
+          mountY: 180,
+          originX: 250,
+          originY: 180,
+          baseAngle: Math.PI * 0.85,
+          sweepHalfAngle: 0.55,
+          sweepSpeed: 1.35,
+          phase: 0,
+          fov: (40 * Math.PI) / 180,
+          range: 225,
+        },
+        {
+          mountX: 1345,
+          mountY: 180,
+          originX: 1350,
+          originY: 180,
+          baseAngle: Math.PI * 0.15,
+          sweepHalfAngle: 0.55,
+          sweepSpeed: 1.35,
+          phase: 1.1,
+          fov: (40 * Math.PI) / 180,
+          range: 225,
+        },
+        {
+          mountX: 800,
+          mountY: 20,
+          originX: 800,
+          originY: 25,
+          baseAngle: Math.PI / 2,
+          sweepHalfAngle: 0.52,
+          sweepSpeed: 1.45,
+          phase: 0.5,
+          fov: (38 * Math.PI) / 180,
+          range: 220,
+        },
+      ],
+    },
+  ];
+
+  const LEVELS = [
+    ...CLASSIC_LEVELS_RAW.map((l) => fitLevelToSingleScreen(l, 800, 600, false)),
+    ...HARD_VAULT_LEVELS.map((l) =>
+      fitLevelToSingleScreen(l, l.worldW, l.worldH, true)
+    ),
+  ];
+
+  // =========================================================
+  // PENYIMPANAN LOCALSTORAGE
   // =========================================================
   function loadRecords() {
     try {
@@ -551,10 +1331,12 @@
         return {
           levels: parsed.levels || {},
           fullRun: typeof parsed.fullRun === "number" ? parsed.fullRun : null,
+          unlockedLevel:
+            typeof parsed.unlockedLevel === "number" ? parsed.unlockedLevel : 0,
         };
       }
     } catch (_) {}
-    return { levels: {}, fullRun: null };
+    return { levels: {}, fullRun: null, unlockedLevel: 0 };
   }
 
   function saveRecords(rec) {
@@ -564,29 +1346,36 @@
   }
 
   function createBlankCustomLevel() {
+    const worldW = VIEW_W;
+    const worldH = VIEW_H;
     return {
-      name: "Custom Heist",
+      name: "Custom Vault",
+      worldW,
+      worldH,
+      hardMode: true,
+      suspiciousAI: true,
       panicOnDiamond: false,
-      playerStart: { x: 80, y: 520 },
-      exit: { x: 50, y: 490, w: 60, h: 60 },
-      diamond: { x: 700, y: 100 },
-      carpets: [{ x: 140, y: 275, w: 520, h: 50 }],
+      smokeCount: 2,
+      playerStart: { x: 100, y: worldH - 100 },
+      exit: { x: 68, y: worldH - 132, w: 64, h: 64 },
+      diamond: { x: worldW - 120, y: 120 },
+      carpets: [{ x: 180, y: Math.round(worldH / 2 - 30), w: worldW - 360, h: 60 }],
       walls: [
-        ...OUTER_WALLS.map((w) => ({ ...w })),
-        { x: 380, y: 210, w: 40, h: 180 },
+        ...makeOuterWalls(worldW, worldH),
+        { x: Math.round(worldW / 2 - 20), y: Math.round(worldH / 2 - 120), w: 40, h: 240 },
       ],
       switches: [],
       lasers: [],
       guards: [
         {
-          speed: 120,
+          speed: 140,
           fov: (48 * Math.PI) / 180,
-          range: 205,
+          range: 250,
           waypoints: [
-            { x: 260, y: 150 },
-            { x: 540, y: 150 },
-            { x: 540, y: 450 },
-            { x: 260, y: 450 },
+            { x: 320, y: 180 },
+            { x: worldW - 320, y: 180 },
+            { x: worldW - 320, y: worldH - 180 },
+            { x: 320, y: worldH - 180 },
           ],
         },
       ],
@@ -604,6 +1393,8 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && parsed.walls && parsed.playerStart && parsed.diamond) {
+          parsed.worldW = VIEW_W;
+          parsed.worldH = VIEW_H;
           return parsed;
         }
       }
@@ -623,18 +1414,23 @@
   const records = loadRecords();
 
   // =========================================================
-  // REFERENSI DOM & CANVAS
+  // REFERENSI DOM & OFFSCREEN CANVASES
   // =========================================================
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
   const floorCache = document.createElement("canvas");
-  floorCache.width = CANVAS_W;
-  floorCache.height = CANVAS_H;
   const floorCtx = floorCache.getContext("2d");
 
+  const fogCanvas = document.createElement("canvas");
+  fogCanvas.width = VIEW_W;
+  fogCanvas.height = VIEW_H;
+  const fogCtx = fogCanvas.getContext("2d");
+
+  const hudDifficultyTag = document.getElementById("hudDifficultyTag");
   const hudLevel = document.getElementById("hudLevel");
   const hudLevelName = document.getElementById("hudLevelName");
+  const hudObjective = document.getElementById("hudObjective");
   const hudTimer = document.getElementById("hudTimer");
   const hudBestTime = document.getElementById("hudBestTime");
   const hudDiamond = document.getElementById("hudDiamond");
@@ -643,6 +1439,8 @@
   const hudSmokeText = document.getElementById("hudSmokeText");
   const hudBoxStatus = document.getElementById("hudBoxStatus");
   const hudBoxBar = document.getElementById("hudBoxBar");
+
+  const stageProgressionTrack = document.getElementById("stageProgressionTrack");
 
   const btnEditor = document.getElementById("btnEditor");
   const editorBtnLabel = document.getElementById("editorBtnLabel");
@@ -657,13 +1455,20 @@
   const btnBackToEdit = document.getElementById("btnBackToEdit");
   const btnExitEditor = document.getElementById("btnExitEditor");
 
+  const keypadModal = document.getElementById("keypadModal");
+  const btnCloseKeypad = document.getElementById("btnCloseKeypad");
+  const keypadCodeHint = document.getElementById("keypadCodeHint");
+  const keypadScreen = document.getElementById("keypadScreen");
+  const btnKeypadClear = document.getElementById("btnKeypadClear");
+  const btnKeypadAuto = document.getElementById("btnKeypadAuto");
+
   const btnMute = document.getElementById("btnMute");
-  const muteIcon = document.getElementById("muteIcon");
   const muteLabel = document.getElementById("muteLabel");
 
   const touchControls = document.getElementById("touchControls");
   const joystickZone = document.getElementById("joystickZone");
   const joystickKnob = document.getElementById("joystickKnob");
+  const btnTouchSneak = document.getElementById("btnTouchSneak");
   const btnTouchSmoke = document.getElementById("btnTouchSmoke");
   const touchSmokeBadge = document.getElementById("touchSmokeBadge");
   const btnTouchBox = document.getElementById("btnTouchBox");
@@ -679,20 +1484,26 @@
 
   function setupCanvasDPI() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = CANVAS_W * dpr;
-    canvas.height = CANVAS_H * dpr;
+    canvas.width = VIEW_W * dpr;
+    canvas.height = VIEW_H * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   setupCanvasDPI();
   window.addEventListener("resize", setupCanvasDPI);
 
   // =========================================================
-  // STATE PERMAINAN, SMOKE BOMB, TOUCH & LEVEL EDITOR
+  // STATE PERMAINAN UTAMA
   // =========================================================
   const keys = new Set();
 
   const state = {
     levelIndex: 0,
+    worldW: 1120,
+    worldH: 750,
+    camX: 0,
+    camY: 0,
+    peekMap: false,
+
     levelTime: 0,
     accumulatedTime: 0,
     cleanFullRun: true,
@@ -700,6 +1511,26 @@
     gameWon: false,
     diamondCollected: false,
     panicMode: false,
+
+    // Fitur Hard Vaults (Level 6-10)
+    hardMode: false,
+    suspiciousAI: false,
+    acousticFloor: false,
+    fogOfWar: false,
+    heavyDiamond: false,
+
+    vaultDoor: null,
+    codeTerminals: [],
+    pinDigits: [],
+    enteredPin: "",
+    keypadOpen: false,
+
+    hasKeycard: false,
+    pickpocketProgress: 0,
+
+    soundRipples: [],
+    smokeClouds: [],
+
     redFlash: 0,
     greenFlash: 0,
     shakeTime: 0,
@@ -710,7 +1541,6 @@
     boxDenyFlash: 0,
     animClock: 0,
 
-    // Mode Editor & Custom Playtest
     editorActive: false,
     isCustomPlaytest: false,
     customLevel: loadSavedCustomLevel(),
@@ -720,6 +1550,9 @@
       y: 0,
       angle: -Math.PI / 2,
       isMoving: false,
+      isSneaking: false,
+      touchSneakLatch: false,
+      onCarpet: false,
       walkPhase: 0,
       stepTimer: 0,
       boxState: "ready",
@@ -727,7 +1560,6 @@
       boxAnimTime: 0,
       smokeCharges: 1,
     },
-    smokeClouds: [],
     guards: [],
     cctvs: [],
     walls: [],
@@ -739,9 +1571,8 @@
     diamond: null,
   };
 
-  // State Virtual Joystick Layar Sentuh
   const touchState = {
-    mode: "auto", // 'auto' | 'on' | 'off'
+    mode: "auto",
     detectedTouchDevice:
       window.matchMedia && window.matchMedia("(pointer: coarse)").matches,
     activePointerId: null,
@@ -751,7 +1582,6 @@
     vecY: 0,
   };
 
-  // State Interaksi Level Editor
   const editorState = {
     tool: "wall",
     isDragging: false,
@@ -759,32 +1589,203 @@
     startY: 0,
     curX: 0,
     curY: 0,
-    activeGuard: null, // Penjaga yang sedang ditambahkan waypoint-nya
-    pendingSwitchId: null, // Saklar yang menunggu penempatan laser pasangannya
+    activeGuard: null,
+    pendingSwitchId: null,
   };
 
   const TOOL_HINTS = {
-    wall: "Klik & seret di kanvas untuk membuat dinding 3D. Klik kanan objek apa pun untuk menghapus.",
-    carpet: "Klik & seret di kanvas untuk menggelar karpet merah museum.",
-    start: "Klik di lantai untuk memindahkan posisi awal pencuri.",
-    exit: "Klik di lantai untuk memindahkan pintu keluar (Exit).",
-    diamond: "Klik di lantai untuk memindahkan pedestal Berlian.",
-    guard: "Klik untuk menaruh Penjaga, lalu klik titik-titik berikutnya untuk rute patroli (tekan Enter / ganti alat jika selesai).",
-    cctv: "Klik titik pasang lalu seret ke arah sorotan untuk menaruh kamera CCTV.",
-    laser_timed: "Klik & seret dari ujung ke ujung untuk membuat Laser Berkedip (1.5d).",
-    switch_laser: "Langkah 1: Klik lantai untuk menaruh Saklar -> Langkah 2: Klik & seret untuk menaruh Laser penguncinya.",
-    erase: "Klik pada dinding, karpet, penjaga, CCTV, saklar, atau laser untuk menghapusnya.",
+    wall: "WASD/Panah: geser kamera • Klik & seret: buat Dinding 3D • Klik kanan: hapus objek.",
+    carpet: "Klik & seret untuk menggelar Karpet Merah (peredam suara langkah kaki).",
+    start: "Klik untuk memindahkan titik Start pencuri.",
+    exit: "Klik untuk memindahkan pintu keluar (Exit).",
+    diamond: "Klik untuk memindahkan pedestal Berlian.",
+    guard: "Klik untuk menaruh Penjaga Biasa, lalu klik titik-titik rute patrolinya.",
+    thermal: "Klik untuk menaruh Penjaga Thermal (Senter Ungu Anti-Kardus!), lalu klik rute patrolinya.",
+    cctv: "Klik titik pasang lalu seret ke arah sorotan kamera CCTV.",
+    laser_timed: "Klik & seret untuk memasang Laser Berkedip (1.5d).",
+    switch_laser: "Klik lantai untuk menaruh Saklar -> lalu seret untuk menaruh Laser penguncinya.",
+    erase: "Klik objek apa pun untuk menghapusnya.",
   };
 
   // =========================================================
-  // AUDIO MUTE & KEYBOARD INPUT
+  // PROGRES TAHAP 1-10 (SEQUENTIAL STAGE PROGRESSION) & KEYPAD
+  // =========================================================
+  function buildLevelSelectorBar() {
+    stageProgressionTrack.innerHTML = "";
+    const maxUnlocked =
+      typeof records.unlockedLevel === "number" ? records.unlockedLevel : 0;
+
+    LEVELS.forEach((lvl, idx) => {
+      if (idx > 0) {
+        const line = document.createElement("span");
+        line.className = `stage-step-line${
+          idx <= maxUnlocked ? " unlocked" : ""
+        }`;
+        stageProgressionTrack.appendChild(line);
+      }
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const isHard = idx >= 5;
+      const isUnlocked = idx <= maxUnlocked;
+      const isCleared = typeof records.levels[`lvl_${idx}`] === "number";
+      const isActive =
+        !state.isCustomPlaytest &&
+        !state.editorActive &&
+        state.levelIndex === idx;
+
+      btn.className = `lvl-pill${isHard ? " hard-pill" : ""}${
+        isActive ? " active" : ""
+      }${isCleared ? " cleared" : ""}${!isUnlocked ? " locked" : ""}`;
+
+      const numStr = String(idx + 1).padStart(2, "0");
+      btn.textContent = isUnlocked ? `TAHAP ${numStr}` : `${numStr} LOCKED`;
+      btn.title = isUnlocked
+        ? `Tahap ${idx + 1}: ${lvl.name}`
+        : `Terkunci — Selesaikan Tahap ${idx} terlebih dahulu`;
+
+      btn.addEventListener("click", () => {
+        if (!isUnlocked) {
+          if (audio) audio.playBoxDeny();
+          showBanner(
+            `TAHAP ${idx + 1} TERKUNCI — SELESAIKAN TAHAP ${idx} TERLEBIH DAHULU`,
+            "red",
+            1.5
+          );
+          return;
+        }
+        if (audio) audio.playUIClick();
+        if (state.editorActive || state.isCustomPlaytest) {
+          exitEditorToCampaign(idx);
+        } else {
+          state.accumulatedTime = 0;
+          state.cleanFullRun = idx === 0;
+          loadLevel(idx);
+        }
+      });
+
+      stageProgressionTrack.appendChild(btn);
+    });
+  }
+
+  function openKeypadModal() {
+    if (!state.vaultDoor || !state.vaultDoor.locked || state.keypadOpen) return;
+    state.keypadOpen = true;
+    state.enteredPin = "";
+    keys.clear();
+    resetJoystick();
+    updateKeypadUI();
+    keypadModal.classList.remove("hidden");
+  }
+
+  function closeKeypadModal() {
+    state.keypadOpen = false;
+    keypadModal.classList.add("hidden");
+  }
+
+  function updateKeypadUI() {
+    const known = state.codeTerminals.map((t) =>
+      t.collected ? String(t.digit) : "?"
+    );
+    keypadCodeHint.textContent = `KODE DITEMUKAN: ${known.join(" - ")}`;
+
+    const len = state.pinDigits.length;
+    const slots = [];
+    for (let i = 0; i < len; i++) {
+      slots.push(state.enteredPin[i] || "_");
+    }
+    keypadScreen.className = "keypad-screen mono";
+    keypadScreen.textContent = slots.join(" ");
+  }
+
+  function handleKeypadDigit(dStr) {
+    if (!state.keypadOpen || !state.vaultDoor) return;
+    const targetCode = state.pinDigits.join("");
+    if (state.enteredPin.length >= targetCode.length) return;
+
+    state.enteredPin += dStr;
+    if (audio) audio.playKeypadBeep(1 + state.enteredPin.length * 0.12);
+    updateKeypadUI();
+
+    if (state.enteredPin.length === targetCode.length) {
+      if (state.enteredPin === targetCode) {
+        keypadScreen.className = "keypad-screen mono success";
+        keypadScreen.textContent = "OPEN!";
+        state.vaultDoor.pinUnlocked = true;
+        checkAndUnlockVaultDoor();
+        setTimeout(() => {
+          closeKeypadModal();
+        }, 240);
+      } else {
+        if (audio) audio.playBoxDeny();
+        keypadScreen.className = "keypad-screen mono error";
+        keypadScreen.textContent = "ERR!";
+        setTimeout(() => {
+          state.enteredPin = "";
+          if (state.keypadOpen) updateKeypadUI();
+        }, 360);
+      }
+    }
+  }
+
+  function checkAndUnlockVaultDoor() {
+    const vd = state.vaultDoor;
+    if (!vd || !vd.locked) return;
+    const pinOk = !vd.requiresPin || vd.pinUnlocked;
+    const cardOk = !vd.requiresKeycard || state.hasKeycard;
+
+    if (pinOk && cardOk) {
+      vd.locked = false;
+      // Hapus dinding pintu brankas dari daftar kolisi dinding
+      state.walls = state.walls.filter((w) => !w.isVaultDoor);
+      rebuildWallCorners();
+      if (audio) audio.playVaultUnlock();
+      showBanner("PINTU BRANKAS BAJA TERBUKA", "gold", 2.0);
+    } else if (vd.requiresKeycard && !state.hasKeycard && vd.pinUnlocked) {
+      showBanner("PIN DITERIMA — SEKARANG AMBIL KEYCARD KOMANDAN", "amber", 2.0);
+    }
+  }
+
+  btnCloseKeypad.addEventListener("click", () => {
+    if (audio) audio.playUIClick();
+    closeKeypadModal();
+  });
+
+  btnKeypadClear.addEventListener("click", () => {
+    if (audio) audio.playUIClick();
+    state.enteredPin = "";
+    updateKeypadUI();
+  });
+
+  btnKeypadAuto.addEventListener("click", () => {
+    if (!state.keypadOpen) return;
+    const allFound = state.codeTerminals.every((t) => t.collected);
+    if (!allFound) {
+      if (audio) audio.playBoxDeny();
+      showBanner("KUMPULKAN SEMUA ANGKA DI TERMINAL DULU!", "red", 1.3);
+      return;
+    }
+    state.enteredPin = "";
+    const code = state.pinDigits.join("");
+    for (let i = 0; i < code.length; i++) {
+      handleKeypadDigit(code[i]);
+    }
+  });
+
+  document.querySelectorAll(".kp-btn[data-digit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      handleKeypadDigit(btn.dataset.digit);
+    });
+  });
+
+  // =========================================================
+  // INPUT KEYBOARD & TOUCH
   // =========================================================
   function syncMuteUI() {
     if (!audio) return;
     const muted = audio.isMuted();
     btnMute.classList.toggle("muted", muted);
-    muteIcon.textContent = muted ? "🔇" : "🔊";
-    muteLabel.textContent = muted ? "OFF" : "ON";
+    muteLabel.textContent = muted ? "AUDIO OFF" : "AUDIO ON";
   }
 
   btnMute.addEventListener("click", () => {
@@ -804,6 +1805,7 @@
         "ArrowLeft",
         "ArrowRight",
         "Space",
+        "Tab",
         "KeyW",
         "KeyA",
         "KeyS",
@@ -811,6 +1813,11 @@
       ].includes(code)
     ) {
       e.preventDefault();
+    }
+
+    if (code === "Tab") {
+      state.peekMap = true;
+      return;
     }
 
     if (e.repeat) return;
@@ -823,10 +1830,29 @@
       return;
     }
 
+    if (state.keypadOpen) {
+      if (code === "Escape") {
+        closeKeypadModal();
+        return;
+      }
+      if (code === "Backspace") {
+        state.enteredPin = state.enteredPin.slice(0, -1);
+        updateKeypadUI();
+        return;
+      }
+      const dm = /^(?:Digit|Numpad)([0-9])$/.exec(code);
+      if (dm) {
+        handleKeypadDigit(dm[1]);
+        return;
+      }
+      return;
+    }
+
     if (state.editorActive) {
       if (code === "Enter" || code === "Escape") {
         finishPendingEditorChain();
       }
+      keys.add(code);
       return;
     }
 
@@ -854,27 +1880,19 @@
       return;
     }
 
-    const digitMatch = /^Digit([1-5])$/.exec(code);
-    if (digitMatch && !state.isCustomPlaytest) {
-      const idx = Number(digitMatch[1]) - 1;
-      if (idx >= 0 && idx < LEVELS.length) {
-        if (audio) audio.playUIClick();
-        state.accumulatedTime = 0;
-        state.cleanFullRun = idx === 0;
-        loadLevel(idx);
-      }
-      return;
-    }
-
     keys.add(code);
   });
 
   window.addEventListener("keyup", (e) => {
+    if (e.code === "Tab") {
+      state.peekMap = false;
+    }
     keys.delete(e.code);
   });
 
   window.addEventListener("blur", () => {
     keys.clear();
+    state.peekMap = false;
     resetJoystick();
   });
 
@@ -894,7 +1912,7 @@
         (touchState.mode === "auto" && touchState.detectedTouchDevice));
 
     touchControls.classList.toggle("hidden", !shouldShow);
-    btnToggleTouch.textContent = `📱 Kontrol HP: ${touchState.mode.toUpperCase()}`;
+    btnToggleTouch.textContent = `KONTROL SENTUH: ${touchState.mode.toUpperCase()}`;
   }
 
   window.addEventListener(
@@ -942,15 +1960,11 @@
   });
 
   joystickZone.addEventListener("pointerup", (e) => {
-    if (e.pointerId === touchState.activePointerId) {
-      resetJoystick();
-    }
+    if (e.pointerId === touchState.activePointerId) resetJoystick();
   });
 
   joystickZone.addEventListener("pointercancel", (e) => {
-    if (e.pointerId === touchState.activePointerId) {
-      resetJoystick();
-    }
+    if (e.pointerId === touchState.activePointerId) resetJoystick();
   });
 
   function updateJoystickFromEvent(e) {
@@ -977,32 +1991,37 @@
     }
   }
 
+  btnTouchSneak.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    state.player.touchSneakLatch = !state.player.touchSneakLatch;
+    btnTouchSneak.classList.toggle("active", state.player.touchSneakLatch);
+    if (audio) audio.playUIClick();
+  });
+
   btnTouchBox.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (!state.editorActive && !state.gameWon) {
-      toggleCardboardBox();
-    }
+    if (!state.editorActive && !state.gameWon) toggleCardboardBox();
   });
 
   btnTouchSmoke.addEventListener("pointerdown", (e) => {
     e.preventDefault();
-    if (!state.editorActive && !state.gameWon) {
-      deploySmokeBomb();
-    }
+    if (!state.editorActive && !state.gameWon) deploySmokeBomb();
   });
 
   // =========================================================
-  // INTERACTIVE LEVEL EDITOR
+  // INTERACTIVE LEVEL EDITOR (MENDUKUNG PETA LUAS)
   // =========================================================
-  function getCanvasCoords(e) {
+  function getCanvasWorldCoords(e) {
     const rect = canvas.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
-    const y = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+    const sx = ((e.clientX - rect.left) / rect.width) * VIEW_W;
+    const sy = ((e.clientY - rect.top) / rect.height) * VIEW_H;
+    const wx = sx + state.camX;
+    const wy = sy + state.camY;
     return {
-      x: clamp(x, 22, CANVAS_W - 22),
-      y: clamp(y, 22, CANVAS_H - 22),
-      rawX: clamp(x, 0, CANVAS_W),
-      rawY: clamp(y, 0, CANVAS_H),
+      x: clamp(wx, 24, state.worldW - 24),
+      y: clamp(wy, 24, state.worldH - 24),
+      rawX: clamp(wx, 0, state.worldW),
+      rawY: clamp(wy, 0, state.worldH),
     };
   }
 
@@ -1014,7 +2033,7 @@
     if (editorState.activeGuard) {
       if (editorState.activeGuard.waypoints.length < 2) {
         const p0 = editorState.activeGuard.waypoints[0];
-        const nx = p0.x + 80 < 750 ? p0.x + 80 : p0.x - 80;
+        const nx = p0.x + 100 < state.worldW - 50 ? p0.x + 100 : p0.x - 100;
         editorState.activeGuard.waypoints.push({ x: nx, y: p0.y });
       }
       editorState.activeGuard = null;
@@ -1025,6 +2044,7 @@
   }
 
   function enterEditorMode() {
+    closeKeypadModal();
     state.editorActive = true;
     state.isCustomPlaytest = false;
     state.gameWon = false;
@@ -1041,9 +2061,10 @@
     if (audio) audio.setBGMMode("normal");
     syncTouchVisibility();
     syncEditorPreviewState();
+    buildLevelSelectorBar();
   }
 
-  function exitEditorToCampaign() {
+  function exitEditorToCampaign(targetIdx = state.levelIndex) {
     finishPendingEditorChain();
     state.editorActive = false;
     state.isCustomPlaytest = false;
@@ -1052,7 +2073,7 @@
     btnEditor.classList.remove("active");
     editorBtnLabel.textContent = "EDITOR";
     syncTouchVisibility();
-    loadLevel(state.levelIndex);
+    loadLevel(targetIdx);
   }
 
   function startCustomPlaytest() {
@@ -1066,11 +2087,16 @@
     editorBtnLabel.textContent = "EDIT";
     syncTouchVisibility();
     loadStageFromDefinition(state.customLevel, false);
+    buildLevelSelectorBar();
   }
 
   function syncEditorPreviewState() {
+    const prevCamX = state.camX;
+    const prevCamY = state.camY;
     loadStageFromDefinition(state.customLevel, false);
-    // Tampilkan kerucut cahaya pratinjau penjaga & CCTV saat mengedit
+    state.camX = clamp(prevCamX, 0, Math.max(0, state.worldW - VIEW_W));
+    state.camY = clamp(prevCamY, 0, Math.max(0, state.worldH - VIEW_H));
+
     for (const g of state.guards) {
       const fwdX = Math.cos(g.angle);
       const fwdY = Math.sin(g.angle);
@@ -1103,11 +2129,8 @@
 
   btnEditor.addEventListener("click", () => {
     if (audio) audio.playUIClick();
-    if (state.editorActive) {
-      exitEditorToCampaign();
-    } else {
-      enterEditorMode();
-    }
+    if (state.editorActive) exitEditorToCampaign();
+    else enterEditorMode();
   });
 
   document.querySelectorAll(".ed-tool").forEach((btn) => {
@@ -1135,7 +2158,7 @@
     finishPendingEditorChain();
     const ok = saveCustomLevelToStorage(state.customLevel);
     showBanner(
-      ok ? "✓ CUSTOM LEVEL TERSIMPAN DI BROWSER!" : "GAGAL MENYIMPAN LEVEL",
+      ok ? "CUSTOM LEVEL TERSIMPAN" : "GAGAL MENYIMPAN LEVEL",
       ok ? "gold" : "red",
       1.6
     );
@@ -1149,20 +2172,20 @@
     state.customLevel = copy;
     chkEditorPanic.checked = !!copy.panicOnDiamond;
     syncEditorPreviewState();
-    showBanner(`📋 DISALIN DARI LEVEL ${state.levelIndex + 1}`, "gold", 1.4);
+    showBanner(`DISALIN DARI TAHAP ${state.levelIndex + 1}`, "gold", 1.4);
   });
 
   btnEditorClear.addEventListener("click", () => {
     if (audio) audio.playUIClick();
     finishPendingEditorChain();
     state.customLevel = createBlankCustomLevel();
-    state.customLevel.walls = OUTER_WALLS.map((w) => ({ ...w }));
+    state.customLevel.walls = makeOuterWalls(VIEW_W, VIEW_H);
     state.customLevel.guards = [];
     state.customLevel.cctvs = [];
     state.customLevel.carpets = [];
     chkEditorPanic.checked = false;
     syncEditorPreviewState();
-    showBanner("🧹 RUANGAN DIKOSONGKAN", "amber", 1.2);
+    showBanner("KANVAS DIKOSONGKAN", "amber", 1.2);
   });
 
   btnBackToEdit.addEventListener("click", () => {
@@ -1178,7 +2201,6 @@
   function eraseObjectAt(px, py) {
     const cl = state.customLevel;
 
-    // 1. Hapus Penjaga
     for (let i = cl.guards.length - 1; i >= 0; i--) {
       const g = cl.guards[i];
       if (g.waypoints.some((wp) => Math.hypot(px - wp.x, py - wp.y) < 18)) {
@@ -1189,7 +2211,6 @@
       }
     }
 
-    // 2. Hapus CCTV
     for (let i = cl.cctvs.length - 1; i >= 0; i--) {
       const c = cl.cctvs[i];
       if (
@@ -1202,7 +2223,6 @@
       }
     }
 
-    // 3. Hapus Laser
     for (let i = cl.lasers.length - 1; i >= 0; i--) {
       const ls = cl.lasers[i];
       if (segmentIntersectsCircle(ls.x1, ls.y1, ls.x2, ls.y2, px, py, 10)) {
@@ -1215,7 +2235,6 @@
       }
     }
 
-    // 4. Hapus Saklar (+ laser terkaitnya)
     for (let i = cl.switches.length - 1; i >= 0; i--) {
       const sw = cl.switches[i];
       if (Math.hypot(px - sw.x, py - sw.y) < 20) {
@@ -1226,7 +2245,6 @@
       }
     }
 
-    // 5. Hapus Dinding Dalam (bukan dinding batas luar)
     for (let i = cl.walls.length - 1; i >= 0; i--) {
       const w = cl.walls[i];
       if (w.outer || i < 4) continue;
@@ -1237,7 +2255,6 @@
       }
     }
 
-    // 6. Hapus Karpet
     for (let i = cl.carpets.length - 1; i >= 0; i--) {
       const cp = cl.carpets[i];
       if (px >= cp.x && px <= cp.x + cp.w && py >= cp.y && py <= cp.y + cp.h) {
@@ -1253,10 +2270,8 @@
   canvas.addEventListener("contextmenu", (e) => {
     if (!state.editorActive) return;
     e.preventDefault();
-    const pos = getCanvasCoords(e);
-    if (eraseObjectAt(pos.rawX, pos.rawY) && audio) {
-      audio.playUIClick();
-    }
+    const pos = getCanvasWorldCoords(e);
+    if (eraseObjectAt(pos.rawX, pos.rawY) && audio) audio.playUIClick();
   });
 
   canvas.addEventListener("pointerdown", (e) => {
@@ -1264,7 +2279,7 @@
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
 
-    const pos = getCanvasCoords(e);
+    const pos = getCanvasWorldCoords(e);
     const cl = state.customLevel;
     const tool = editorState.tool;
 
@@ -1282,10 +2297,10 @@
 
     if (tool === "exit") {
       cl.exit = {
-        x: clamp(snap10(pos.x - 30), 20, CANVAS_W - 80),
-        y: clamp(snap10(pos.y - 30), 20, CANVAS_H - 80),
-        w: 60,
-        h: 60,
+        x: clamp(snap10(pos.x - 32), 20, state.worldW - 84),
+        y: clamp(snap10(pos.y - 32), 20, state.worldH - 84),
+        w: 64,
+        h: 64,
       };
       if (audio) audio.playUIClick();
       syncEditorPreviewState();
@@ -1294,33 +2309,34 @@
 
     if (tool === "diamond") {
       cl.diamond = {
-        x: clamp(snap10(pos.x), 42, CANVAS_W - 42),
-        y: clamp(snap10(pos.y), 42, CANVAS_H - 42),
+        x: clamp(snap10(pos.x), 42, state.worldW - 42),
+        y: clamp(snap10(pos.y), 42, state.worldH - 42),
       };
       if (audio) audio.playUIClick();
       syncEditorPreviewState();
       return;
     }
 
-    if (tool === "guard") {
-      const gx = clamp(snap10(pos.x), 36, CANVAS_W - 36);
-      const gy = clamp(snap10(pos.y), 36, CANVAS_H - 36);
+    if (tool === "guard" || tool === "thermal") {
+      const gx = clamp(snap10(pos.x), 36, state.worldW - 36);
+      const gy = clamp(snap10(pos.y), 36, state.worldH - 36);
       if (!editorState.activeGuard) {
         const newGuard = {
-          speed: 124,
+          type: tool === "thermal" ? "thermal" : "normal",
+          speed: 145,
           fov: (48 * Math.PI) / 180,
-          range: 205,
+          range: 255,
           waypoints: [{ x: gx, y: gy }],
         };
         cl.guards.push(newGuard);
         editorState.activeGuard = newGuard;
         editorHint.textContent =
-          "Klik titik berikutnya untuk rute patroli penjaga ini (klik titik awal atau tekan Enter jika selesai).";
+          "Klik titik berikutnya untuk rute patroli penjaga ini (tekan Enter / ganti alat jika selesai).";
       } else {
         const first = editorState.activeGuard.waypoints[0];
         if (
           editorState.activeGuard.waypoints.length >= 2 &&
-          Math.hypot(gx - first.x, gy - first.y) < 20
+          Math.hypot(gx - first.x, gy - first.y) < 22
         ) {
           finishPendingEditorChain();
         } else {
@@ -1338,20 +2354,19 @@
       const col = colors[cl.switches.length % colors.length];
       cl.switches.push({
         id: swId,
-        x: clamp(snap10(pos.x), 40, CANVAS_W - 40),
-        y: clamp(snap10(pos.y), 40, CANVAS_H - 40),
+        x: clamp(snap10(pos.x), 40, state.worldW - 40),
+        y: clamp(snap10(pos.y), 40, state.worldH - 40),
         color: col,
         label: `SW-${cl.switches.length + 1}`,
       });
       editorState.pendingSwitchId = swId;
       editorHint.textContent =
-        "Saklar terpasang! Sekarang klik & seret di lokasi mana saja untuk menaruh Laser penguncinya.";
+        "Saklar terpasang! Sekarang klik & seret untuk menaruh Laser penguncinya.";
       if (audio) audio.playSwitchClick();
       syncEditorPreviewState();
       return;
     }
 
-    // Alat berbasis drag: wall, carpet, cctv, laser_timed, atau tahap 2 switch_laser
     editorState.isDragging = true;
     editorState.startX = snap10(pos.rawX);
     editorState.startY = snap10(pos.rawY);
@@ -1361,7 +2376,7 @@
 
   canvas.addEventListener("pointermove", (e) => {
     if (!state.editorActive || !editorState.isDragging) return;
-    const pos = getCanvasCoords(e);
+    const pos = getCanvasWorldCoords(e);
     editorState.curX = snap10(pos.rawX);
     editorState.curY = snap10(pos.rawY);
   });
@@ -1378,34 +2393,29 @@
     const y2 = editorState.curY;
 
     if (tool === "wall" || tool === "carpet") {
-      const rx = clamp(Math.min(x1, x2), 20, CANVAS_W - 40);
-      const ry = clamp(Math.min(y1, y2), 20, CANVAS_H - 40);
-      const rw = clamp(Math.abs(x2 - x1), 20, CANVAS_W - 20 - rx);
-      const rh = clamp(Math.abs(y2 - y1), 20, CANVAS_H - 20 - ry);
+      const rx = clamp(Math.min(x1, x2), 20, state.worldW - 40);
+      const ry = clamp(Math.min(y1, y2), 20, state.worldH - 40);
+      const rw = clamp(Math.abs(x2 - x1), 22, state.worldW - 20 - rx);
+      const rh = clamp(Math.abs(y2 - y1), 22, state.worldH - 20 - ry);
 
-      if (tool === "wall") {
-        cl.walls.push({ x: rx, y: ry, w: rw, h: rh });
-      } else {
-        cl.carpets.push({ x: rx, y: ry, w: rw, h: rh });
-      }
+      if (tool === "wall") cl.walls.push({ x: rx, y: ry, w: rw, h: rh });
+      else cl.carpets.push({ x: rx, y: ry, w: rw, h: rh });
+
       if (audio) audio.playUIClick();
       syncEditorPreviewState();
       return;
     }
 
     if (tool === "cctv") {
-      const mx = clamp(x1, 20, CANVAS_W - 20);
-      const my = clamp(y1, 20, CANVAS_H - 20);
+      const mx = clamp(x1, 20, state.worldW - 20);
+      const my = clamp(y1, 20, state.worldH - 20);
       const ang =
         Math.hypot(x2 - x1, y2 - y1) > 8
           ? Math.atan2(y2 - y1, x2 - x1)
           : Math.PI / 2;
 
-      // Geser titik origin keluar sedikit jika dipasang menempel di dinding
-      let ox = mx + Math.cos(ang) * 5;
-      let oy = my + Math.sin(ang) * 5;
-      ox = clamp(ox, 24, CANVAS_W - 24);
-      oy = clamp(oy, 24, CANVAS_H - 24);
+      let ox = clamp(mx + Math.cos(ang) * 5, 24, state.worldW - 24);
+      let oy = clamp(my + Math.sin(ang) * 5, 24, state.worldH - 24);
 
       cl.cctvs.push({
         mountX: mx,
@@ -1416,22 +2426,25 @@
         sweepHalfAngle: 0.65,
         sweepSpeed: 1.35,
         phase: 0,
-        fov: (40 * Math.PI) / 180,
-        range: 215,
+        fov: (42 * Math.PI) / 180,
+        range: 245,
       });
       if (audio) audio.playUIClick();
       syncEditorPreviewState();
       return;
     }
 
-    if (tool === "laser_timed" || (tool === "switch_laser" && editorState.pendingSwitchId)) {
+    if (
+      tool === "laser_timed" ||
+      (tool === "switch_laser" && editorState.pendingSwitchId)
+    ) {
       if (Math.hypot(x2 - x1, y2 - y1) >= 24) {
         if (tool === "laser_timed") {
           cl.lasers.push({
-            x1: clamp(x1, 20, CANVAS_W - 20),
-            y1: clamp(y1, 20, CANVAS_H - 20),
-            x2: clamp(x2, 20, CANVAS_W - 20),
-            y2: clamp(y2, 20, CANVAS_H - 20),
+            x1: clamp(x1, 20, state.worldW - 20),
+            y1: clamp(y1, 20, state.worldH - 20),
+            x2: clamp(x2, 20, state.worldW - 20),
+            y2: clamp(y2, 20, state.worldH - 20),
             type: "timed",
             onDuration: 1.5,
             offDuration: 1.5,
@@ -1440,10 +2453,10 @@
         } else {
           const sw = cl.switches.find((s) => s.id === editorState.pendingSwitchId);
           cl.lasers.push({
-            x1: clamp(x1, 20, CANVAS_W - 20),
-            y1: clamp(y1, 20, CANVAS_H - 20),
-            x2: clamp(x2, 20, CANVAS_W - 20),
-            y2: clamp(y2, 20, CANVAS_H - 20),
+            x1: clamp(x1, 20, state.worldW - 20),
+            y1: clamp(y1, 20, state.worldH - 20),
+            x2: clamp(x2, 20, state.worldW - 20),
+            y2: clamp(y2, 20, state.worldH - 20),
             type: "switch",
             switchId: editorState.pendingSwitchId,
             color: sw ? sw.color : "#f59e0b",
@@ -1458,7 +2471,7 @@
   });
 
   // =========================================================
-  // MATEMATIKA, KOLISI & RAYCASTING (DINDING + ASAP SMOKE BOMB)
+  // MATEMATIKA, KOLISI & RAYCASTING
   // =========================================================
   function clamp(val, min, max) {
     return Math.max(min, Math.min(max, val));
@@ -1474,6 +2487,10 @@
     const diff = normalizeAngle(target - current);
     if (Math.abs(diff) <= maxStep) return target;
     return current + Math.sign(diff) * maxStep;
+  }
+
+  function pointInRect(px, py, r) {
+    return px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h;
   }
 
   function circleIntersectsRect(cx, cy, r, rect) {
@@ -1521,7 +2538,6 @@
     }
   }
 
-  // Menghitung jarak sinar ke dinding ATAU gumpalan asap Smoke Bomb aktif
   function rayObstacleDistance(ox, oy, dx, dy, maxDist, walls, smokeClouds) {
     let best = maxDist;
 
@@ -1562,12 +2578,9 @@
         if (tmin > tmax) continue;
       }
 
-      if (tmin < best) {
-        best = tmin;
-      }
+      if (tmin < best) best = tmin;
     }
 
-    // Sinar senter & CCTV terhalang oleh gumpalan Smoke Bomb aktif
     if (smokeClouds && smokeClouds.length > 0) {
       for (let i = 0; i < smokeClouds.length; i++) {
         const sc = smokeClouds[i];
@@ -1578,16 +2591,13 @@
         const c = fx * fx + fy * fy - r * r;
 
         if (c <= 0) {
-          // Sumber cahaya berada tepat di dalam kepulan asap tebal
           best = Math.min(best, 22);
         } else {
           const b = 2 * (fx * dx + fy * dy);
           const disc = b * b - 4 * c;
           if (disc >= 0) {
             const t = (-b - Math.sqrt(disc)) * 0.5;
-            if (t >= 0 && t < best) {
-              best = t;
-            }
+            if (t >= 0 && t < best) best = t;
           }
         }
       }
@@ -1607,13 +2617,13 @@
     smokeClouds
   ) {
     const relAngles = [];
-    const steps = 56;
+    const steps = 54;
 
     for (let i = 0; i <= steps; i++) {
       relAngles.push(-halfFov + (i / steps) * (halfFov * 2));
     }
 
-    const rangeSq = (range + 40) * (range + 40);
+    const rangeSq = (range + 45) * (range + 45);
     for (let i = 0; i < corners.length; i++) {
       const c = corners[i];
       const vx = c.x - ox;
@@ -1629,7 +2639,6 @@
       }
     }
 
-    // Tambahkan sudut singgung tepi gumpalan asap agar bayangan asap mulus
     if (smokeClouds) {
       for (const sc of smokeClouds) {
         if (sc.timer <= 0.2) continue;
@@ -1725,23 +2734,36 @@
         walls,
         smokeClouds
       );
-      if (hitDist >= dist - 0.5) {
-        return true;
-      }
+      if (hitDist >= dist - 0.5) return true;
     }
     return false;
   }
 
+  function rebuildWallCorners() {
+    state.wallCorners = [];
+    for (const w of state.walls) {
+      state.wallCorners.push(
+        { x: w.x, y: w.y },
+        { x: w.x + w.w, y: w.y },
+        { x: w.x, y: w.y + w.h },
+        { x: w.x + w.w, y: w.y + w.h }
+      );
+    }
+  }
+
   // =========================================================
-  // PRE-RENDER LANTAI MARMER GELAP & KARPET MERAH MUSEUM
+  // PRE-RENDER LANTAI MARMER & KARPET PADA PETA LUAS
   // =========================================================
-  function buildFloorCache(carpets, seedOffset) {
+  function buildFloorCache(worldW, worldH, carpets, seedOffset) {
+    floorCache.width = worldW;
+    floorCache.height = worldH;
+
     const tile = 40;
     floorCtx.fillStyle = "#12131b";
-    floorCtx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+    floorCtx.fillRect(0, 0, worldW, worldH);
 
-    for (let gy = 0; gy < CANVAS_H; gy += tile) {
-      for (let gx = 0; gx < CANVAS_W; gx += tile) {
+    for (let gy = 0; gy < worldH; gy += tile) {
+      for (let gx = 0; gx < worldW; gx += tile) {
         const ix = gx / tile;
         const iy = gy / tile;
         const hash =
@@ -1756,7 +2778,7 @@
         floorCtx.fillRect(gx + 1, gy + 1, tile - 2, 1);
         floorCtx.fillRect(gx + 1, gy + 1, 1, tile - 2);
 
-        if (rnd > 0.28) {
+        if (rnd > 0.3) {
           floorCtx.save();
           floorCtx.beginPath();
           floorCtx.rect(gx + 1, gy + 1, tile - 2, tile - 2);
@@ -1768,9 +2790,7 @@
               : "rgba(100, 116, 139, 0.04)";
           floorCtx.lineWidth = 1;
           floorCtx.beginPath();
-          const startX = gx + rnd * 18;
-          const startY = gy + (1 - rnd) * 14;
-          floorCtx.moveTo(startX, startY);
+          floorCtx.moveTo(gx + rnd * 18, gy + (1 - rnd) * 14);
           floorCtx.bezierCurveTo(
             gx + 14,
             gy + 22,
@@ -1806,15 +2826,6 @@
       floorCtx.fillStyle = cGrad;
       floorCtx.fillRect(cp.x, cp.y, cp.w, cp.h);
 
-      floorCtx.strokeStyle = "rgba(255, 200, 210, 0.04)";
-      floorCtx.lineWidth = 1;
-      floorCtx.beginPath();
-      for (let y = cp.y + 6; y < cp.y + cp.h - 4; y += 6) {
-        floorCtx.moveTo(cp.x + 6, y);
-        floorCtx.lineTo(cp.x + cp.w - 6, y);
-      }
-      floorCtx.stroke();
-
       floorCtx.strokeStyle = "#c9a227";
       floorCtx.lineWidth = 1.5;
       floorCtx.strokeRect(cp.x + 3, cp.y + 3, cp.w - 6, cp.h - 6);
@@ -1822,13 +2833,12 @@
       floorCtx.strokeStyle = "rgba(250, 204, 21, 0.35)";
       floorCtx.lineWidth = 1;
       floorCtx.strokeRect(cp.x + 6, cp.y + 6, cp.w - 12, cp.h - 12);
-
       floorCtx.restore();
     }
   }
 
   // =========================================================
-  // MANAJEMEN LEVEL, SMOKE BOMB & BANNER
+  // MANAJEMEN LEVEL & MEKANIK BARU (LEVEL 1-10)
   // =========================================================
   function showBanner(text, color = "red", duration = 1.4) {
     state.alertReason = text;
@@ -1855,18 +2865,31 @@
   function loadLevel(index, keepFlash = false) {
     state.levelIndex = index;
     loadStageFromDefinition(LEVELS[index], keepFlash);
+    buildLevelSelectorBar();
   }
 
   function loadStageFromDefinition(lvl, keepFlash = false) {
+    closeKeypadModal();
+
+    state.worldW = lvl.worldW || 1120;
+    state.worldH = lvl.worldH || 750;
     state.levelTime = 0;
     state.diamondCollected = false;
     state.panicMode = false;
     state.boxDenyFlash = 0;
     state.smokeClouds = [];
+    state.soundRipples = [];
 
-    if (audio) {
-      audio.setBGMMode("normal");
-    }
+    state.hardMode = !!lvl.hardMode;
+    state.suspiciousAI = !!lvl.suspiciousAI;
+    state.acousticFloor = !!lvl.acousticFloor;
+    state.fogOfWar = !!lvl.fogOfWar;
+    state.heavyDiamond = !!lvl.heavyDiamond;
+
+    state.hasKeycard = false;
+    state.pickpocketProgress = 0;
+
+    if (audio) audio.setBGMMode("normal");
 
     if (!keepFlash) {
       state.redFlash = 0;
@@ -1878,34 +2901,78 @@
     state.player.y = lvl.playerStart.y;
     state.player.angle = -Math.PI / 2;
     state.player.isMoving = false;
+    state.player.isSneaking = false;
+    state.player.onCarpet = false;
     state.player.walkPhase = 0;
     state.player.stepTimer = 0.05;
     state.player.boxState = "ready";
     state.player.boxTimer = 0;
     state.player.boxAnimTime = 0;
-    state.player.smokeCharges = 1;
+    state.player.smokeCharges =
+      typeof lvl.smokeCount === "number" ? lvl.smokeCount : 1;
+
+    // Posisikan kamera langsung ke pemain saat mulai
+    state.camX = clamp(
+      state.player.x - VIEW_W / 2,
+      0,
+      Math.max(0, state.worldW - VIEW_W)
+    );
+    state.camY = clamp(
+      state.player.y - VIEW_H / 2,
+      0,
+      Math.max(0, state.worldH - VIEW_H)
+    );
 
     state.exit = { ...lvl.exit };
     state.diamond = { ...lvl.diamond };
     state.walls = lvl.walls.map((w) => ({ ...w }));
     state.carpets = (lvl.carpets || []).map((c) => ({ ...c }));
 
-    buildFloorCache(state.carpets, state.isCustomPlaytest ? 9 : state.levelIndex + 1);
+    // Inisialisasi Terminal Kode PIN & Pintu Brankas Baja (Level 6, 8, 10)
+    state.pinDigits = [];
+    state.codeTerminals = (lvl.codeTerminals || []).map((t, idx) => {
+      const digit = Math.floor(1 + Math.random() * 9);
+      state.pinDigits.push(digit);
+      return {
+        ...t,
+        index: idx,
+        digit,
+        collected: false,
+      };
+    });
 
-    state.wallCorners = [];
-    for (const w of state.walls) {
-      state.wallCorners.push(
-        { x: w.x, y: w.y },
-        { x: w.x + w.w, y: w.y },
-        { x: w.x, y: w.y + w.h },
-        { x: w.x + w.w, y: w.y + w.h }
-      );
+    if (lvl.vaultDoor) {
+      state.vaultDoor = {
+        ...lvl.vaultDoor,
+        locked: true,
+        pinUnlocked: !lvl.vaultDoor.requiresPin,
+      };
+      // Tambahkan pintu brankas sebagai dinding solid selama masih terkunci
+      state.walls.push({
+        x: lvl.vaultDoor.x,
+        y: lvl.vaultDoor.y,
+        w: lvl.vaultDoor.w,
+        h: lvl.vaultDoor.h,
+        isVaultDoor: true,
+      });
+    } else {
+      state.vaultDoor = null;
     }
+
+    buildFloorCache(
+      state.worldW,
+      state.worldH,
+      state.carpets,
+      state.isCustomPlaytest ? 19 : state.levelIndex + 1
+    );
+
+    rebuildWallCorners();
 
     state.switches = (lvl.switches || []).map((sw) => ({
       ...sw,
       activated: false,
-      animPop: 0,
+      timer: 0,
+      lastTickSec: 0,
     }));
 
     state.lasers = (lvl.lasers || []).map((ls) => {
@@ -1932,15 +2999,25 @@
         x: start.x,
         y: start.y,
         angle: Math.atan2(next.y - start.y, next.x - start.x),
-        baseSpeed: g.speed || 120,
-        speed: g.speed || 120,
+        type: g.type || "normal", // 'normal' | 'thermal' | 'warden'
+        hasKeycard: !!g.hasKeycard,
+        baseSpeed: g.speed || 135,
+        speed: g.speed || 135,
         fov: g.fov || (48 * Math.PI) / 180,
-        range: g.range || 205,
+        range: g.range || 240,
         waypoints: wps,
         targetIdx: 1 % wps.length,
         waitTimer: 0,
         walkPhase: 0,
         inSmoke: false,
+        // State AI Curiga (?) & Investigasi
+        suspicion: 0,
+        aiState: "patrol", // 'patrol' | 'investigate' | 'return'
+        invX: 0,
+        invY: 0,
+        returnX: 0,
+        returnY: 0,
+        invWait: 0,
         lightOx: start.x,
         lightOy: start.y,
         conePoly: [],
@@ -1969,6 +3046,7 @@
   }
 
   function toggleCardboardBox() {
+    if (state.keypadOpen) return;
     const p = state.player;
     if (p.boxState === "ready") {
       p.boxState = "active";
@@ -1987,6 +3065,7 @@
   }
 
   function deploySmokeBomb() {
+    if (state.keypadOpen) return;
     const p = state.player;
     if (p.smokeCharges <= 0) {
       if (audio) audio.playBoxDeny();
@@ -2003,7 +3082,7 @@
       puffs.push({
         angle: a,
         distRatio: i < 4 ? 0.25 + Math.random() * 0.2 : 0.52 + Math.random() * 0.36,
-        radius: 18 + Math.random() * 14,
+        radius: 19 + Math.random() * 15,
         spin: (Math.random() - 0.5) * 0.9,
       });
     }
@@ -2013,9 +3092,65 @@
       y: p.y,
       timer: SMOKE_DURATION,
       maxTimer: SMOKE_DURATION,
-      currentRadius: 16,
+      currentRadius: 18,
       puffs,
     });
+  }
+
+  function emitSoundRipple(x, y) {
+    state.soundRipples.push({
+      x,
+      y,
+      radius: 12,
+      maxRadius: 175,
+      alpha: 0.75,
+    });
+
+    // Penjaga dalam radius 175px mendengar langkah kaki di marmer!
+    for (const g of state.guards) {
+      const dist = Math.hypot(g.x - x, g.y - y);
+      if (dist <= 175) {
+        g.suspicion = Math.min(1, g.suspicion + 0.65);
+        if (audio) audio.playSuspicionPing();
+        commandGuardInvestigate(g, x, y);
+      }
+    }
+  }
+
+  function commandGuardInvestigate(g, tx, ty) {
+    // Cek apakah jalur lurus ke sumber suara/kardus bebas dinding agar penjaga tidak tersangkut
+    const dx = tx - g.x;
+    const dy = ty - g.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 6) return;
+
+    const hitDist = rayObstacleDistance(
+      g.x,
+      g.y,
+      dx / dist,
+      dy / dist,
+      dist,
+      state.walls,
+      []
+    );
+
+    if (g.aiState === "patrol") {
+      g.returnX = g.x;
+      g.returnY = g.y;
+    }
+
+    if (hitDist >= dist - 14) {
+      g.aiState = "investigate";
+      // Berhenti sedikit sebelum titik pusat agar mengecek area dengan senter
+      const stopDist = Math.max(10, dist - 22);
+      g.invX = g.x + (dx / dist) * stopDist;
+      g.invY = g.y + (dy / dist) * stopDist;
+      g.invWait = 1.1;
+    } else {
+      // Terhalang dinding: menoleh tajam mengarahkan senter ke arah sumber suara
+      g.waitTimer = 1.1;
+      g.angle = Math.atan2(dy, dx);
+    }
   }
 
   function triggerCaught(reasonText) {
@@ -2023,7 +3158,7 @@
     state.redFlash = 0.9;
     state.shakeTime = 0.32;
     state.shakeIntensity = 7.5;
-    showBanner(reasonText, "red", 1.25);
+    showBanner(reasonText, "red", 1.3);
     if (audio) audio.playCaught();
     reloadActiveStage(true);
   }
@@ -2036,9 +3171,14 @@
 
     if (typeof prevBest !== "number" || clearTime < prevBest) {
       records.levels[lvlKey] = clearTime;
-      saveRecords(records);
       isNewLevelBest = true;
     }
+
+    if (!state.isCustomPlaytest) {
+      const nextUnlock = Math.min(LEVELS.length - 1, state.levelIndex + 1);
+      records.unlockedLevel = Math.max(records.unlockedLevel || 0, nextUnlock);
+    }
+    saveRecords(records);
 
     if (state.isCustomPlaytest) {
       if (audio) {
@@ -2048,8 +3188,8 @@
       state.greenFlash = 0.6;
       showBanner(
         isNewLevelBest
-          ? `★ CUSTOM CLEAR! REKOR BARU ${formatTime(clearTime)}`
-          : `✓ CUSTOM LEVEL SELESAI (${formatTime(clearTime)})`,
+          ? `CUSTOM SELESAI — REKOR BARU ${formatTime(clearTime)}`
+          : `CUSTOM LEVEL SELESAI (${formatTime(clearTime)})`,
         "gold",
         2.2
       );
@@ -2069,13 +3209,13 @@
       state.greenFlash = 0.55;
       const clearedNum = state.levelIndex + 1;
       loadLevel(state.levelIndex + 1, true);
-      if (isNewLevelBest) {
-        showBanner(
-          `★ REKOR BARU LEVEL ${clearedNum}: ${formatTime(clearTime)}!`,
-          "gold",
-          1.9
-        );
-      }
+      showBanner(
+        isNewLevelBest
+          ? `TAHAP ${clearedNum} SELESAI — REKOR BARU ${formatTime(clearTime)}`
+          : `TAHAP ${clearedNum} SELESAI — LANJUT TAHAP ${clearedNum + 1}`,
+        "gold",
+        1.9
+      );
     } else {
       state.gameWon = true;
       state.panicMode = false;
@@ -2083,6 +3223,7 @@
       keys.clear();
       resetJoystick();
       syncTouchVisibility();
+      buildLevelSelectorBar();
 
       if (state.cleanFullRun) {
         if (
@@ -2112,9 +3253,10 @@
       row.className = "best-row";
       const best = records.levels[`lvl_${idx}`];
       const left = document.createElement("span");
-      left.textContent = `L${idx + 1} · ${lvl.name}`;
+      left.textContent = `TAHAP ${String(idx + 1).padStart(2, "0")} · ${lvl.name}`;
       const right = document.createElement("span");
-      right.textContent = typeof best === "number" ? `★ ${formatTime(best)}` : "--:--.-";
+      right.textContent =
+        typeof best === "number" ? formatTime(best) : "--:--.-";
       row.appendChild(left);
       row.appendChild(right);
       bestTimesListEl.appendChild(row);
@@ -2137,20 +3279,50 @@
       state.boxDenyFlash = Math.max(0, state.boxDenyFlash - dt);
     }
 
-    if (state.editorActive || state.gameWon) return;
+    // Geser kamera saat berada di Mode Level Editor menggunakan WASD/Panah
+    if (state.editorActive) {
+      let camDx = 0;
+      let camDy = 0;
+      if (keys.has("KeyW") || keys.has("ArrowUp")) camDy -= 1;
+      if (keys.has("KeyS") || keys.has("ArrowDown")) camDy += 1;
+      if (keys.has("KeyA") || keys.has("ArrowLeft")) camDx -= 1;
+      if (keys.has("KeyD") || keys.has("ArrowRight")) camDx += 1;
+      if (camDx !== 0 || camDy !== 0) {
+        state.camX = clamp(
+          state.camX + camDx * 480 * dt,
+          0,
+          Math.max(0, state.worldW - VIEW_W)
+        );
+        state.camY = clamp(
+          state.camY + camDy * 480 * dt,
+          0,
+          Math.max(0, state.worldH - VIEW_H)
+        );
+      }
+      return;
+    }
+
+    if (state.gameWon) return;
 
     state.levelTime += dt;
     const p = state.player;
 
-    // 1. Update Smoke Clouds
+    // 1. Update Smoke Clouds & Sound Ripples
     for (let i = state.smokeClouds.length - 1; i >= 0; i--) {
       const sc = state.smokeClouds[i];
       sc.timer -= dt;
       const age = sc.maxTimer - sc.timer;
       const grow = clamp(age / 0.28, 0, 1);
       sc.currentRadius = SMOKE_RADIUS * (0.3 + 0.7 * grow);
-      if (sc.timer <= 0) {
-        state.smokeClouds.splice(i, 1);
+      if (sc.timer <= 0) state.smokeClouds.splice(i, 1);
+    }
+
+    for (let i = state.soundRipples.length - 1; i >= 0; i--) {
+      const rp = state.soundRipples[i];
+      rp.radius += 260 * dt;
+      rp.alpha -= 1.35 * dt;
+      if (rp.alpha <= 0 || rp.radius >= rp.maxRadius) {
+        state.soundRipples.splice(i, 1);
       }
     }
 
@@ -2172,9 +3344,16 @@
       }
     }
 
-    // 3. Pergerakan Pemain (Keyboard WASD/Panah + Virtual Joystick)
+    // 3. Pergerakan Pemain (WASD/Panah + Joystick + Sneak + Beban Berlian)
     p.isMoving = false;
-    if (p.boxState !== "active") {
+    p.onCarpet = state.carpets.some((cp) => pointInRect(p.x, p.y, cp));
+
+    const shiftHeld =
+      keys.has("ShiftLeft") ||
+      keys.has("ShiftRight") ||
+      p.touchSneakLatch;
+
+    if (p.boxState !== "active" && !state.keypadOpen) {
       let moveX = touchState.vecX;
       let moveY = touchState.vecY;
 
@@ -2186,50 +3365,136 @@
       const mag = Math.hypot(moveX, moveY);
       if (mag > 0.05) {
         p.isMoving = true;
-        const speedFactor = Math.min(1, mag);
+        // Jika joystick dimiringkan pelan (< 0.62) atau Shift ditekan -> Mode Endap Senyap
+        p.isSneaking = shiftHeld || mag < 0.62;
+
+        let spd = PLAYER_SPEED;
+        if (p.isSneaking) spd *= SNEAK_MULT;
+        else spd *= Math.min(1, mag);
+
+        if (state.heavyDiamond && state.diamondCollected) {
+          spd *= HEAVY_DIAMOND_MULT;
+        }
+
         const nx = moveX / mag;
         const ny = moveY / mag;
 
-        p.x += nx * PLAYER_SPEED * speedFactor * dt;
+        p.x += nx * spd * dt;
         resolveCircleWalls(p, PLAYER_RADIUS, state.walls);
 
-        p.y += ny * PLAYER_SPEED * speedFactor * dt;
+        p.y += ny * spd * dt;
         resolveCircleWalls(p, PLAYER_RADIUS, state.walls);
 
         const targetAngle = Math.atan2(ny, nx);
         p.angle = rotateTowards(p.angle, targetAngle, 15 * dt);
 
-        p.walkPhase += dt * 15 * speedFactor;
-        p.stepTimer -= dt * speedFactor;
+        const stepCadence = p.isSneaking ? 0.36 : 0.24;
+        p.walkPhase += dt * (p.isSneaking ? 9 : 15);
+        p.stepTimer -= dt;
         if (p.stepTimer <= 0) {
-          p.stepTimer = 0.24;
+          p.stepTimer = stepCadence;
           if (audio) audio.playFootstep();
-        }
-      }
-    }
 
-    if (!p.isMoving) {
-      p.walkPhase += (0 - Math.sin(p.walkPhase)) * Math.min(1, dt * 10);
-      p.stepTimer = 0.06;
-    }
-
-    // 4. Cek Saklar Lantai
-    for (const sw of state.switches) {
-      if (sw.animPop > 0) sw.animPop = Math.max(0, sw.animPop - dt * 4);
-      if (!sw.activated) {
-        const distSw = Math.hypot(p.x - sw.x, p.y - sw.y);
-        if (distSw <= PLAYER_RADIUS + SWITCH_RADIUS) {
-          sw.activated = true;
-          sw.animPop = 1.0;
-          if (audio) {
-            audio.playSwitchClick();
-            audio.playLaserToggle(false, false);
+          // Level Akustik (Level 7 & 10): Lari di atas marmer memancarkan gelombang suara!
+          if (state.acousticFloor && !p.isSneaking && !p.onCarpet) {
+            emitSoundRipple(p.x, p.y);
           }
         }
       }
     }
 
-    // 5. Update Laser
+    if (!p.isMoving) {
+      p.isSneaking = shiftHeld;
+      p.walkPhase += (0 - Math.sin(p.walkPhase)) * Math.min(1, dt * 10);
+      p.stepTimer = 0.06;
+    }
+
+    // 4. Kamera Statis Satu Layar Penuh (Tidak Bergerak)
+    state.camX = 0;
+    state.camY = 0;
+
+    // 5. Cek Pengambilan Kode PIN dari Terminal Komputer (Level 6 & 10)
+    for (const term of state.codeTerminals) {
+      if (!term.collected) {
+        if (Math.hypot(p.x - term.x, p.y - term.y) <= PLAYER_RADIUS + TERMINAL_RADIUS) {
+          term.collected = true;
+          if (audio) audio.playKeypadBeep(1.25);
+          showBanner(
+            `KODE ${term.label} DITEMUKAN: [ ${term.digit} ]`,
+            "gold",
+            1.8
+          );
+        }
+      }
+    }
+
+    // 6. Cek Interaksi dengan Pintu Brankas Baja (PIN Keypad / Keycard)
+    if (state.vaultDoor && state.vaultDoor.locked) {
+      const vd = state.vaultDoor;
+      const distPad = Math.hypot(p.x - vd.keypadX, p.y - vd.keypadY);
+      if (distPad <= 32 && p.boxState !== "active") {
+        if (vd.requiresPin && !vd.pinUnlocked) {
+          const allFound = state.codeTerminals.every((t) => t.collected);
+          if (allFound) {
+            openKeypadModal();
+          } else {
+            showBanner(
+              "KUMPULKAN SEMUA ANGKA KODE PIN DI TERMINAL TERLEBIH DAHULU",
+              "amber",
+              1.1
+            );
+          }
+        } else if (vd.requiresKeycard) {
+          if (state.hasKeycard) {
+            checkAndUnlockVaultDoor();
+          } else {
+            showBanner(
+              "BUTUH KEYCARD EMAS — AMBIL DARI SABUK KOMANDAN SEKURITI",
+              "amber",
+              1.2
+            );
+          }
+        }
+      }
+    }
+
+    // 7. Cek Saklar Lantai (Termasuk Saklar Hitung Mundur / Timed Switch!)
+    for (const sw of state.switches) {
+      const distSw = Math.hypot(p.x - sw.x, p.y - sw.y);
+      if (distSw <= PLAYER_RADIUS + SWITCH_RADIUS) {
+        if (!sw.activated) {
+          sw.activated = true;
+          if (sw.timedDuration) {
+            sw.timer = sw.timedDuration;
+            sw.lastTickSec = Math.ceil(sw.timer);
+          }
+          if (audio) {
+            audio.playSwitchClick();
+            audio.playLaserToggle(false, false);
+          }
+        } else if (sw.timedDuration && sw.timer < sw.timedDuration - 0.4) {
+          // Menginjak ulang me-refresh timer saklar
+          sw.timer = sw.timedDuration;
+          sw.lastTickSec = Math.ceil(sw.timer);
+        }
+      }
+
+      if (sw.activated && sw.timedDuration) {
+        sw.timer -= dt;
+        const curSec = Math.ceil(sw.timer);
+        if (curSec < sw.lastTickSec && curSec > 0) {
+          sw.lastTickSec = curSec;
+          if (audio) audio.playCountdownTick(curSec <= 3);
+        }
+        if (sw.timer <= 0) {
+          sw.activated = false;
+          sw.timer = 0;
+          if (audio) audio.playLaserToggle(true, false);
+        }
+      }
+    }
+
+    // 8. Update Laser
     for (const ls of state.lasers) {
       const prevActive = ls.active;
 
@@ -2245,42 +3510,88 @@
       } else if (ls.type === "switch") {
         const linkedSwitch = state.switches.find((s) => s.id === ls.switchId);
         ls.active = linkedSwitch ? !linkedSwitch.activated : true;
-        ls.warningSoon = false;
+        ls.warningSoon =
+          linkedSwitch &&
+          linkedSwitch.activated &&
+          linkedSwitch.timedDuration &&
+          linkedSwitch.timer <= 2.0;
       }
     }
 
-    // 6. Update Penjaga Patroli (termasuk efek pelambatan di dalam asap Smoke Bomb)
+    // 9. Update Penjaga Patroli + AI Curiga (?) + Mencopet Keycard
+    let pickpocketingAny = false;
+
     for (let i = 0; i < state.guards.length; i++) {
       const g = state.guards[i];
       g.inSmoke = isPlayerInSmoke(g.x, g.y);
 
-      let spd = state.panicMode ? g.baseSpeed * 1.3 : g.baseSpeed;
-      if (g.inSmoke) spd *= 0.4; // Penjaga kebingungan/batuk di dalam asap
+      let spd = state.panicMode ? g.baseSpeed * 1.28 : g.baseSpeed;
+      if (g.inSmoke) spd *= 0.4;
       g.speed = spd;
 
-      const wp = g.waypoints[g.targetIdx];
-      const dx = wp.x - g.x;
-      const dy = wp.y - g.y;
-      const dist = Math.hypot(dx, dy);
-
-      if (g.waypoints.length < 2) {
-        // Penjaga statis
-      } else if (g.waitTimer > 0) {
-        g.waitTimer -= dt;
-        const desiredAngle = Math.atan2(dy, dx);
-        g.angle = rotateTowards(g.angle, desiredAngle, 7.5 * dt);
-      } else if (dist < 4) {
-        g.x = wp.x;
-        g.y = wp.y;
-        g.targetIdx = (g.targetIdx + 1) % g.waypoints.length;
-        g.waitTimer = state.panicMode ? 0.12 : 0.22;
+      if (g.aiState === "investigate") {
+        const dx = g.invX - g.x;
+        const dy = g.invY - g.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 5) {
+          const desired = Math.atan2(dy, dx);
+          g.angle = rotateTowards(g.angle, desired, 9 * dt);
+          const step = Math.min(dist, g.speed * 0.92 * dt);
+          g.x += (dx / dist) * step;
+          g.y += (dy / dist) * step;
+          resolveCircleWalls(g, GUARD_RADIUS, state.walls);
+          g.walkPhase += dt * (g.speed * 0.11);
+        } else {
+          g.invWait -= dt;
+          // Menoleh kiri-kanan memeriksa lokasi curiga
+          g.angle += Math.sin(state.animClock * 6) * 1.8 * dt;
+          if (g.invWait <= 0) {
+            g.aiState = "return";
+          }
+        }
+      } else if (g.aiState === "return") {
+        const dx = g.returnX - g.x;
+        const dy = g.returnY - g.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 5) {
+          const desired = Math.atan2(dy, dx);
+          g.angle = rotateTowards(g.angle, desired, 9 * dt);
+          const step = Math.min(dist, g.speed * dt);
+          g.x += (dx / dist) * step;
+          g.y += (dy / dist) * step;
+          resolveCircleWalls(g, GUARD_RADIUS, state.walls);
+          g.walkPhase += dt * (g.speed * 0.11);
+        } else {
+          g.x = g.returnX;
+          g.y = g.returnY;
+          g.aiState = "patrol";
+          g.suspicion = 0;
+        }
       } else {
-        const desiredAngle = Math.atan2(dy, dx);
-        g.angle = rotateTowards(g.angle, desiredAngle, 8.5 * dt);
-        const step = Math.min(dist, g.speed * dt);
-        g.x += (dx / dist) * step;
-        g.y += (dy / dist) * step;
-        g.walkPhase += dt * (g.speed * 0.11);
+        const wp = g.waypoints[g.targetIdx];
+        const dx = wp.x - g.x;
+        const dy = wp.y - g.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (g.waypoints.length < 2) {
+          // Statis
+        } else if (g.waitTimer > 0) {
+          g.waitTimer -= dt;
+          const desiredAngle = Math.atan2(dy, dx);
+          g.angle = rotateTowards(g.angle, desiredAngle, 7.5 * dt);
+        } else if (dist < 4) {
+          g.x = wp.x;
+          g.y = wp.y;
+          g.targetIdx = (g.targetIdx + 1) % g.waypoints.length;
+          g.waitTimer = state.panicMode ? 0.12 : 0.22;
+        } else {
+          const desiredAngle = Math.atan2(dy, dx);
+          g.angle = rotateTowards(g.angle, desiredAngle, 8.5 * dt);
+          const step = Math.min(dist, g.speed * dt);
+          g.x += (dx / dist) * step;
+          g.y += (dy / dist) * step;
+          g.walkPhase += dt * (g.speed * 0.11);
+        }
       }
 
       const fwdX = Math.cos(g.angle);
@@ -2300,9 +3611,33 @@
         state.wallCorners,
         state.smokeClouds
       );
+
+      // Mekanik Mencopet Keycard dari Sabuk Kepala Sekuriti (Level 8 & 10)
+      if (g.hasKeycard && !state.hasKeycard && p.boxState !== "active") {
+        const distToGuard = Math.hypot(p.x - g.x, p.y - g.y);
+        if (distToGuard <= 56 && distToGuard >= PLAYER_RADIUS + GUARD_RADIUS) {
+          pickpocketingAny = true;
+          state.pickpocketProgress += dt / 1.05;
+          if (state.pickpocketProgress >= 1.0) {
+            state.pickpocketProgress = 1.0;
+            state.hasKeycard = true;
+            g.hasKeycard = false;
+            if (audio) audio.playPickpocketSuccess();
+            showBanner(
+              "KEYCARD EMAS BERHASIL DIAMBIL — MENUJU BRANKAS",
+              "gold",
+              2.2
+            );
+          }
+        }
+      }
     }
 
-    // 7. Update Kamera CCTV
+    if (!pickpocketingAny && state.pickpocketProgress > 0) {
+      state.pickpocketProgress = Math.max(0, state.pickpocketProgress - dt * 0.65);
+    }
+
+    // 10. Update Kamera CCTV
     for (let i = 0; i < state.cctvs.length; i++) {
       const c = state.cctvs[i];
       const speedMul = state.panicMode ? 1.2 : 1.0;
@@ -2322,7 +3657,7 @@
       );
     }
 
-    // 8. Cek Pengambilan Berlian
+    // 11. Cek Pengambilan Berlian
     if (!state.diamondCollected) {
       const distDiamond = Math.hypot(p.x - state.diamond.x, p.y - state.diamond.y);
       if (distDiamond <= PLAYER_RADIUS + DIAMOND_RADIUS) {
@@ -2333,7 +3668,13 @@
           state.panicMode = true;
           state.shakeTime = 0.24;
           state.shakeIntensity = 4.5;
-          showBanner("⚠ PANIC MODE! PENJAGA +30% LEBIH CEPAT!", "amber", 2.4);
+          showBanner(
+            state.heavyDiamond
+              ? "PERINGATAN: BERLIAN MAHKOTA BERAT (-14% SPEED) DAN PANIC MODE AKTIF"
+              : "PERINGATAN: PANIC MODE AKTIF — PENJAGA +30% LEBIH CEPAT",
+            "amber",
+            2.6
+          );
           if (audio) {
             audio.setBGMMode("panic");
             audio.playDiamondAndDoor(true);
@@ -2345,7 +3686,7 @@
       }
     }
 
-    // 9. Cek Pintu Keluar
+    // 12. Cek Pintu Keluar
     if (state.diamondCollected) {
       if (circleIntersectsRect(p.x, p.y, PLAYER_RADIUS, state.exit)) {
         completeCurrentLevel();
@@ -2353,7 +3694,7 @@
       }
     }
 
-    // 10. Cek Kolisi Laser Aktif
+    // 13. Cek Kolisi Laser Aktif
     for (let i = 0; i < state.lasers.length; i++) {
       const ls = state.lasers[i];
       if (!ls.active) continue;
@@ -2373,10 +3714,9 @@
       }
     }
 
-    // 11. Cek Deteksi Penjaga & CCTV (Kardus & Smoke Bomb menyembunyikan dari sorotan cahaya!)
+    // 14. Cek Deteksi Penjaga (Termasuk Thermal Anti-Kardus & AI Curiga "?") & CCTV
     const isBoxed = p.boxState === "active";
     const hiddenBySmoke = isPlayerInSmoke(p.x, p.y);
-    const hiddenFromLights = isBoxed || hiddenBySmoke;
 
     for (let i = 0; i < state.guards.length; i++) {
       const g = state.guards[i];
@@ -2400,8 +3740,8 @@
         }
       }
 
-      if (!hiddenFromLights) {
-        const seenByGuard = isPlayerInLightCone(
+      if (!hiddenBySmoke) {
+        const inCone = isPlayerInLightCone(
           p.x,
           p.y,
           PLAYER_RADIUS,
@@ -2413,14 +3753,36 @@
           state.walls,
           state.smokeClouds
         );
-        if (seenByGuard) {
-          triggerCaught("TERSOROT SENTER PENJAGA!");
-          return;
+
+        if (inCone) {
+          // Penjaga Thermal memiliki sensor inframerah ungu yang MENEMBUS KARDUS!
+          if (g.type === "thermal") {
+            triggerCaught(
+              isBoxed
+                ? "SENSOR THERMAL MENEMBUS KARDUS!"
+                : "TERSOROT SENSOR THERMAL!"
+            );
+            return;
+          }
+
+          if (!isBoxed) {
+            triggerCaught("TERSOROT SENTER PENJAGA!");
+            return;
+          } else if (state.suspiciousAI) {
+            // Level Hard (6-10): Penjaga biasa curiga (?) jika menyorot kardus terlalu lama
+            g.suspicion = Math.min(1, g.suspicion + dt * 1.25);
+            if (g.suspicion >= 0.72) {
+              if (audio) audio.playSuspicionPing();
+              commandGuardInvestigate(g, p.x, p.y);
+            }
+          }
+        } else if (g.aiState === "patrol" && g.suspicion > 0) {
+          g.suspicion = Math.max(0, g.suspicion - dt * 0.5);
         }
       }
     }
 
-    if (!hiddenFromLights) {
+    if (!isBoxed && !hiddenBySmoke) {
       for (let i = 0; i < state.cctvs.length; i++) {
         const c = state.cctvs[i];
         const seenByCCTV = isPlayerInLightCone(
@@ -2446,10 +3808,14 @@
   }
 
   // =========================================================
-  // RENDERING VISUAL DETAIL (HTML5 CANVAS)
+  // RENDERING VISUAL (DENGAN KAMERA PETA LUAS, FOG OF WAR & MINIMAP)
   // =========================================================
   function render() {
     ctx.save();
+
+    // Latar luar kanvas
+    ctx.fillStyle = "#090a10";
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
 
     if (state.shakeTime > 0) {
       const ratio = clamp(state.shakeTime / 0.32, 0, 1);
@@ -2460,6 +3826,18 @@
       );
     }
 
+    // Transformasi Kamera (Mendukung fitur Tab: Intip Seluruh Peta Luas!)
+    ctx.save();
+    if (state.peekMap && !state.editorActive) {
+      const scale = Math.min(VIEW_W / state.worldW, VIEW_H / state.worldH) * 0.96;
+      const offX = (VIEW_W - state.worldW * scale) / 2;
+      const offY = (VIEW_H - state.worldH * scale) / 2;
+      ctx.translate(offX, offY);
+      ctx.scale(scale, scale);
+    } else {
+      ctx.translate(-state.camX, -state.camY);
+    }
+
     // 1. Lantai Marmer & Karpet Merah
     ctx.drawImage(floorCache, 0, 0);
 
@@ -2467,32 +3845,47 @@
     drawPatrolPaths(state.editorActive);
     drawSwitchWires();
 
-    // 3. Pintu Keluar & Lampu Indikator
+    // 3. Gelombang Suara Langkah Kaki (Level 7 & 10)
+    drawSoundRipples();
+
+    // 4. Pintu Keluar, Saklar, & Terminal Kode PIN
     drawExitZone();
-
-    // 4. Saklar Lantai
     drawSwitches();
+    drawCodeTerminals();
 
-    // 5. Pedestal & Berlian Berkilau
+    // 5. Pedestal & Berlian
     drawDiamondAndPedestal();
 
     // 6. Bayangan Dinding
     drawWallShadows();
 
-    // 7. Sorotan Cahaya Senter & CCTV
+    // 7. Sorotan Cahaya Senter (Kuning Biasa vs Ungu Thermal) & CCTV
     for (const g of state.guards) {
-      drawLightCone(
-        g.conePoly,
-        g.lightOx,
-        g.lightOy,
-        g.range,
-        state.panicMode
-          ? "rgba(255, 195, 85, 0.42)"
-          : "rgba(255, 232, 98, 0.36)",
-        "rgba(255, 210, 55, 0.14)",
-        "rgba(255, 200, 40, 0.01)",
-        "rgba(255, 232, 110, 0.2)"
-      );
+      if (g.type === "thermal") {
+        drawLightCone(
+          g.conePoly,
+          g.lightOx,
+          g.lightOy,
+          g.range,
+          "rgba(192, 132, 252, 0.42)",
+          "rgba(168, 85, 247, 0.18)",
+          "rgba(147, 51, 234, 0.01)",
+          "rgba(216, 180, 254, 0.28)"
+        );
+      } else {
+        drawLightCone(
+          g.conePoly,
+          g.lightOx,
+          g.lightOy,
+          g.range,
+          state.panicMode
+            ? "rgba(255, 195, 85, 0.42)"
+            : "rgba(255, 232, 98, 0.36)",
+          "rgba(255, 210, 55, 0.14)",
+          "rgba(255, 200, 40, 0.01)",
+          "rgba(255, 232, 110, 0.2)"
+        );
+      }
     }
 
     for (const c of state.cctvs) {
@@ -2511,8 +3904,9 @@
     // 8. Sinar Laser
     drawLasers();
 
-    // 9. Dinding 3D
+    // 9. Dinding 3D & Pintu Brankas Baja
     drawWalls3D();
+    drawVaultDoor();
 
     // 10. Kamera CCTV
     for (const c of state.cctvs) {
@@ -2525,32 +3919,39 @@
       drawGuard(g);
     }
 
-    // 12. Gumpalan Asap Smoke Bomb Volumetrik (di atas karakter agar menyelimuti area)
+    // 12. Gumpalan Asap Smoke Bomb
     drawSmokeClouds();
 
-    // 13. Overlay Pratinjau saat Mode Level Editor Aktif
+    // 13. Overlay Editor
     if (state.editorActive) {
       drawEditorOverlay();
     }
 
-    // 14. Efek Panic Mode
+    ctx.restore(); // Selesai transformasi dunia -> kembali ke koordinat layar (0..VIEW_W, 0..VIEW_H)
+
+    // 14. Efek Mati Lampu / Fog of War (Level 9)
+    if (state.fogOfWar && !state.editorActive) {
+      drawFogOfWar();
+    }
+
+    // 15. Efek Panic Mode
     if (state.panicMode && !state.gameWon && !state.editorActive) {
       const pulse = 0.5 + 0.5 * Math.sin(state.animClock * 9.5);
       const grad = ctx.createRadialGradient(
-        CANVAS_W / 2,
-        CANVAS_H / 2,
-        180,
-        CANVAS_W / 2,
-        CANVAS_H / 2,
-        500
+        VIEW_W / 2,
+        VIEW_H / 2,
+        220,
+        VIEW_W / 2,
+        VIEW_H / 2,
+        620
       );
       grad.addColorStop(0, `rgba(239, 68, 68, ${0.02 + pulse * 0.04})`);
       grad.addColorStop(1, `rgba(220, 38, 38, ${0.1 + pulse * 0.14})`);
       ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
-    // 15. Banner Notifikasi
+    // 17. Banner Notifikasi
     if (state.alertBannerTimer > 0 && state.alertReason) {
       const alpha = Math.min(1, state.alertBannerTimer * 1.6);
       ctx.save();
@@ -2558,7 +3959,7 @@
       ctx.font = "700 12.5px 'Segoe UI', system-ui, sans-serif";
       const textW = ctx.measureText(state.alertReason).width;
       const boxW = textW + 30;
-      const boxX = (CANVAS_W - boxW) / 2;
+      const boxX = (VIEW_W - boxW) / 2;
 
       if (state.alertBannerColor === "gold") {
         ctx.fillStyle = "rgba(66, 32, 6, 0.92)";
@@ -2572,7 +3973,7 @@
       }
 
       ctx.lineWidth = 1.2;
-      roundRect(ctx, boxX, 30, boxW, 28, 14);
+      roundRect(ctx, boxX, 24, boxW, 28, 14);
       ctx.fill();
       ctx.stroke();
 
@@ -2582,19 +3983,285 @@
           : "#fecaca";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(state.alertReason, CANVAS_W / 2, 44);
+      ctx.fillText(state.alertReason, VIEW_W / 2, 38);
       ctx.restore();
     }
 
     if (state.redFlash > 0) {
       ctx.fillStyle = `rgba(239, 68, 68, ${state.redFlash * 0.56})`;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
 
     if (state.greenFlash > 0) {
       ctx.fillStyle = `rgba(34, 197, 94, ${state.greenFlash * 0.35})`;
-      ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
+
+    ctx.restore();
+  }
+
+  function drawSoundRipples() {
+    for (const rp of state.soundRipples) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(56, 189, 248, ${rp.alpha})`;
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(rp.x, rp.y, rp.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawCodeTerminals() {
+    for (const t of state.codeTerminals) {
+      ctx.save();
+      ctx.translate(t.x, t.y);
+
+      // Meja konsol sekuriti
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = t.collected ? "#22c55e" : "#38bdf8";
+      ctx.lineWidth = 2;
+      roundRect(ctx, -18, -14, 36, 28, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Layar monitor berkilau
+      ctx.fillStyle = t.collected ? "rgba(34, 197, 94, 0.25)" : "rgba(56, 189, 248, 0.25)";
+      roundRect(ctx, -13, -9, 26, 14, 3);
+      ctx.fill();
+
+      ctx.font = "800 10px 'Consolas', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillStyle = t.collected ? "#4ade80" : "#7dd3fc";
+      ctx.fillText(t.collected ? `[${t.digit}]` : t.label, 0, -2);
+
+      ctx.font = "700 8px 'Consolas', monospace";
+      ctx.fillStyle = t.collected ? "#86efac" : "#fde047";
+      ctx.fillText(t.collected ? "HACKED" : "AMBIL PIN", 0, 22);
+      ctx.restore();
+    }
+  }
+
+  function drawVaultDoor() {
+    const vd = state.vaultDoor;
+    if (!vd) return;
+
+    ctx.save();
+    if (vd.locked) {
+      // Gerbang Baja Brankas Terkunci
+      const grad = ctx.createLinearGradient(vd.x, vd.y, vd.x + vd.w, vd.y + vd.h);
+      grad.addColorStop(0, "#475569");
+      grad.addColorStop(0.5, "#94a3b8");
+      grad.addColorStop(1, "#334155");
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "#f59e0b";
+      ctx.lineWidth = 2;
+      ctx.fillRect(vd.x, vd.y, vd.w, vd.h);
+      ctx.strokeRect(vd.x, vd.y, vd.w, vd.h);
+
+      // Baut gerendel baja
+      ctx.fillStyle = "#0f172a";
+      const isVert = vd.h > vd.w;
+      const count = isVert ? Math.floor(vd.h / 30) : Math.floor(vd.w / 30);
+      for (let i = 1; i <= count; i++) {
+        const bx = isVert ? vd.x + vd.w / 2 : vd.x + i * 28;
+        const by = isVert ? vd.y + i * 28 : vd.y + vd.h / 2;
+        ctx.beginPath();
+        ctx.arc(bx, by, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Ambang pintu brankas terbuka
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.45)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 5]);
+      ctx.strokeRect(vd.x, vd.y, vd.w, vd.h);
+      ctx.setLineDash([]);
+    }
+
+    // Panel Keypad / Pembaca Keycard di samping pintu brankas
+    const pulse = 0.5 + 0.5 * Math.sin(state.animClock * 6);
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = vd.locked ? "#38bdf8" : "#22c55e";
+    ctx.lineWidth = 1.6;
+    roundRect(ctx, vd.keypadX - 11, vd.keypadY - 11, 22, 22, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.font = "800 7.5px 'Consolas', monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = !vd.locked ? "#4ade80" : "#7dd3fc";
+    ctx.fillText(
+      !vd.locked ? "OPEN" : vd.requiresPin ? "PIN" : "CARD",
+      vd.keypadX,
+      vd.keypadY
+    );
+
+    if (vd.locked) {
+      ctx.strokeStyle = `rgba(56, 189, 248, ${0.25 + pulse * 0.35})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(vd.keypadX, vd.keypadY, 18 + pulse * 3, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  function drawFogOfWar() {
+    fogCtx.save();
+    fogCtx.globalCompositeOperation = "source-over";
+    fogCtx.fillStyle = "rgba(5, 6, 11, 0.90)";
+    fogCtx.fillRect(0, 0, VIEW_W, VIEW_H);
+
+    // Lubangi kegelapan di sekitar Night-Vision pemain, senter musuh, & berlian
+    fogCtx.globalCompositeOperation = "destination-out";
+
+    const punchHole = (wx, wy, rInner, rOuter) => {
+      const sx = wx - state.camX;
+      const sy = wy - state.camY;
+      const g = fogCtx.createRadialGradient(sx, sy, rInner, sx, sy, rOuter);
+      g.addColorStop(0, "rgba(0, 0, 0, 1)");
+      g.addColorStop(1, "rgba(0, 0, 0, 0)");
+      fogCtx.fillStyle = g;
+      fogCtx.beginPath();
+      fogCtx.arc(sx, sy, rOuter, 0, Math.PI * 2);
+      fogCtx.fill();
+    };
+
+    punchHole(state.player.x, state.player.y, 75, 205);
+    if (!state.diamondCollected) {
+      punchHole(state.diamond.x, state.diamond.y, 20, 75);
+    }
+    punchHole(
+      state.exit.x + state.exit.w / 2,
+      state.exit.y + state.exit.h / 2,
+      20,
+      70
+    );
+
+    for (const sw of state.switches) {
+      punchHole(sw.x, sw.y, 12, 48);
+    }
+
+    for (const g of state.guards) {
+      punchHole(g.x, g.y, 18, 62);
+      if (g.conePoly && g.conePoly.length >= 3) {
+        fogCtx.fillStyle = "rgba(0, 0, 0, 0.85)";
+        fogCtx.beginPath();
+        fogCtx.moveTo(g.conePoly[0].x - state.camX, g.conePoly[0].y - state.camY);
+        for (let i = 1; i < g.conePoly.length; i++) {
+          fogCtx.lineTo(g.conePoly[i].x - state.camX, g.conePoly[i].y - state.camY);
+        }
+        fogCtx.closePath();
+        fogCtx.fill();
+      }
+    }
+
+    for (const c of state.cctvs) {
+      if (c.conePoly && c.conePoly.length >= 3) {
+        fogCtx.fillStyle = "rgba(0, 0, 0, 0.85)";
+        fogCtx.beginPath();
+        fogCtx.moveTo(c.conePoly[0].x - state.camX, c.conePoly[0].y - state.camY);
+        for (let i = 1; i < c.conePoly.length; i++) {
+          fogCtx.lineTo(c.conePoly[i].x - state.camX, c.conePoly[i].y - state.camY);
+        }
+        fogCtx.closePath();
+        fogCtx.fill();
+      }
+    }
+
+    fogCtx.restore();
+    ctx.drawImage(fogCanvas, 0, 0);
+  }
+
+  function drawMinimap() {
+    const mapW = 148;
+    const mapH = Math.round((state.worldH / state.worldW) * mapW);
+    const mx = VIEW_W - mapW - 14;
+    const my = 14;
+    const sx = mapW / state.worldW;
+    const sy = mapH / state.worldH;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(11, 13, 21, 0.82)";
+    ctx.strokeStyle = "rgba(100, 116, 139, 0.5)";
+    ctx.lineWidth = 1.2;
+    roundRect(ctx, mx - 2, my - 2, mapW + 4, mapH + 4, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    // Dinding di minimap
+    ctx.fillStyle = "#334155";
+    for (const w of state.walls) {
+      ctx.fillRect(
+        mx + w.x * sx,
+        my + w.y * sy,
+        Math.max(1.5, w.w * sx),
+        Math.max(1.5, w.h * sy)
+      );
+    }
+
+    // Exit
+    ctx.fillStyle = state.diamondCollected ? "#22c55e" : "#ef4444";
+    ctx.fillRect(
+      mx + state.exit.x * sx,
+      my + state.exit.y * sy,
+      Math.max(4, state.exit.w * sx),
+      Math.max(4, state.exit.h * sy)
+    );
+
+    // Terminal PIN & Saklar
+    for (const t of state.codeTerminals) {
+      ctx.fillStyle = t.collected ? "#22c55e" : "#fbbf24";
+      ctx.fillRect(mx + t.x * sx - 2, my + t.y * sy - 2, 4, 4);
+    }
+
+    // Berlian
+    if (!state.diamondCollected) {
+      ctx.fillStyle = "#00e5ff";
+      ctx.beginPath();
+      ctx.arc(
+        mx + state.diamond.x * sx,
+        my + state.diamond.y * sy,
+        3,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+
+    // Penjaga
+    for (const g of state.guards) {
+      ctx.fillStyle =
+        g.type === "thermal"
+          ? "#c084fc"
+          : g.hasKeycard
+          ? "#fbbf24"
+          : "#f87171";
+      ctx.beginPath();
+      ctx.arc(mx + g.x * sx, my + g.y * sy, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pemain
+    ctx.fillStyle = "#4ade80";
+    ctx.beginPath();
+    ctx.arc(mx + state.player.x * sx, my + state.player.y * sy, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Bingkai kamera viewport
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(
+      mx + state.camX * sx,
+      my + state.camY * sy,
+      Math.min(mapW, VIEW_W * sx),
+      Math.min(mapH, VIEW_H * sy)
+    );
 
     ctx.restore();
   }
@@ -2605,7 +4272,6 @@
       ctx.save();
       ctx.translate(sc.x, sc.y);
 
-      // Halo kabut dasar
       const baseGrad = ctx.createRadialGradient(
         0,
         0,
@@ -2622,7 +4288,6 @@
       ctx.arc(0, 0, sc.currentRadius * 1.15, 0, Math.PI * 2);
       ctx.fill();
 
-      // Gumpalan-gumpalan asap berputar lembut
       const elapsed = sc.maxTimer - sc.timer;
       for (const pf of sc.puffs) {
         const a = pf.angle + elapsed * pf.spin;
@@ -2637,7 +4302,6 @@
         ctx.fill();
       }
 
-      // Lingkaran tipis sisa waktu asap
       const ratio = clamp(sc.timer / sc.maxTimer, 0, 1);
       ctx.strokeStyle = `rgba(125, 211, 252, ${0.42 * fadeOut})`;
       ctx.lineWidth = 2;
@@ -2657,22 +4321,19 @@
 
   function drawEditorOverlay() {
     ctx.save();
-
-    // Grid bantu tipis 20px
     ctx.strokeStyle = "rgba(56, 189, 248, 0.06)";
     ctx.lineWidth = 1;
     ctx.beginPath();
-    for (let x = 20; x < CANVAS_W; x += 20) {
+    for (let x = 20; x < state.worldW; x += 20) {
       ctx.moveTo(x, 20);
-      ctx.lineTo(x, CANVAS_H - 20);
+      ctx.lineTo(x, state.worldH - 20);
     }
-    for (let y = 20; y < CANVAS_H; y += 20) {
+    for (let y = 20; y < state.worldH; y += 20) {
       ctx.moveTo(20, y);
-      ctx.lineTo(CANVAS_W - 20, y);
+      ctx.lineTo(state.worldW - 20, y);
     }
     ctx.stroke();
 
-    // Titik-titik waypoint penjaga agar mudah diedit
     for (const g of state.customLevel.guards) {
       const isEditingThis = editorState.activeGuard === g;
       g.waypoints.forEach((wp, idx) => {
@@ -2687,7 +4348,6 @@
       });
     }
 
-    // Pratinjau saat sedang drag di kanvas
     if (editorState.isDragging) {
       const x1 = editorState.startX;
       const y1 = editorState.startY;
@@ -2698,8 +4358,8 @@
       if (tool === "wall" || tool === "carpet") {
         const rx = Math.min(x1, x2);
         const ry = Math.min(y1, y2);
-        const rw = Math.max(20, Math.abs(x2 - x1));
-        const rh = Math.max(20, Math.abs(y2 - y1));
+        const rw = Math.max(22, Math.abs(x2 - x1));
+        const rh = Math.max(22, Math.abs(y2 - y1));
         ctx.fillStyle =
           tool === "wall"
             ? "rgba(56, 189, 248, 0.22)"
@@ -2762,7 +4422,7 @@
       const midX = (ls.x1 + ls.x2) / 2;
       const midY = (ls.y1 + ls.y2) / 2;
       ctx.strokeStyle = sw.activated
-        ? "rgba(34, 197, 94, 0.18)"
+        ? "rgba(34, 197, 94, 0.2)"
         : "rgba(245, 158, 11, 0.16)";
       ctx.beginPath();
       ctx.moveTo(sw.x, sw.y);
@@ -2890,11 +4550,27 @@
       ctx.arc(0, 0, 4, 0, Math.PI * 2);
       ctx.fill();
 
+      // Lingkaran hitung mundur jika ini Saklar Berwaktu (Timed Switch)
+      if (sw.activated && sw.timedDuration) {
+        const ratio = clamp(sw.timer / sw.timedDuration, 0, 1);
+        ctx.strokeStyle = sw.timer <= 2.5 ? "#ef4444" : "#4ade80";
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + ratio * Math.PI * 2);
+        ctx.stroke();
+      }
+
       if (sw.label) {
         ctx.font = "700 8.5px 'Consolas', monospace";
         ctx.textAlign = "center";
         ctx.fillStyle = sw.activated ? "#86efac" : "#cbd5e1";
-        ctx.fillText(sw.activated ? "OFF" : sw.label, 0, 25);
+        const txt =
+          sw.activated && sw.timedDuration
+            ? `${sw.timer.toFixed(1)}d`
+            : sw.activated
+            ? "OFF"
+            : sw.label;
+        ctx.fillText(txt, 0, 27);
       }
 
       ctx.restore();
@@ -2905,10 +4581,10 @@
     for (const ls of state.lasers) {
       ctx.save();
 
-      if (!ls.active && ls.warningSoon) {
+      if ((!ls.active && ls.warningSoon) || (ls.active && ls.warningSoon)) {
         const blink = 0.35 + 0.45 * Math.abs(Math.sin(state.animClock * 24));
-        ctx.strokeStyle = `rgba(248, 113, 113, ${blink})`;
-        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = `rgba(251, 191, 36, ${blink})`;
+        ctx.lineWidth = 2;
         ctx.setLineDash([4, 5]);
         ctx.beginPath();
         ctx.moveTo(ls.x1, ls.y1);
@@ -2997,15 +4673,15 @@
     if (!state.diamondCollected) {
       const pulse = 0.5 + 0.5 * Math.sin(state.animClock * 4.2);
       const rot = state.animClock * 0.9;
-      const rOuter = 12.5 + pulse * 1.2;
+      const rOuter = (state.heavyDiamond ? 14 : 12.5) + pulse * 1.2;
 
-      const grad = ctx.createRadialGradient(d.x, d.y, 2, d.x, d.y, 38);
+      const grad = ctx.createRadialGradient(d.x, d.y, 2, d.x, d.y, 40);
       grad.addColorStop(0, "rgba(0, 229, 255, 0.6)");
       grad.addColorStop(0.5, "rgba(56, 189, 248, 0.18)");
       grad.addColorStop(1, "rgba(0, 229, 255, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.arc(d.x, d.y, 38, 0, Math.PI * 2);
+      ctx.arc(d.x, d.y, 40, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
@@ -3119,6 +4795,7 @@
     ctx.save();
     ctx.fillStyle = "rgba(0, 0, 0, 0.46)";
     for (const w of state.walls) {
+      if (w.isVaultDoor) continue;
       ctx.fillRect(w.x + 6, w.y + 8, w.w, w.h);
     }
     ctx.restore();
@@ -3127,6 +4804,7 @@
   function drawWalls3D() {
     ctx.save();
     for (const w of state.walls) {
+      if (w.isVaultDoor) continue;
       const depth = Math.min(9, Math.floor(w.h * 0.42));
       const topH = Math.max(2, w.h - depth);
 
@@ -3204,7 +4882,7 @@
   }
 
   // =========================================================
-  // RENDERING KARAKTER DETAIL (PENCURI, KARDUS, PENJAGA)
+  // RENDERING KARAKTER (PENCURI, KARDUS, PENJAGA BIASA/THERMAL/WARDEN)
   // =========================================================
   function drawPlayer() {
     const p = state.player;
@@ -3216,12 +4894,43 @@
     ctx.save();
     ctx.translate(p.x, p.y);
 
+    // Indikator lingkaran Mencopet Keycard saat berada di belakang Kepala Sekuriti
+    if (state.pickpocketProgress > 0 && !state.hasKeycard) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(15, 23, 42, 0.8)";
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 20, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#fbbf24";
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(
+        0,
+        0,
+        20,
+        -Math.PI / 2,
+        -Math.PI / 2 + state.pickpocketProgress * Math.PI * 2
+      );
+      ctx.stroke();
+
+      ctx.font = "800 9px 'Consolas', monospace";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#fde047";
+      ctx.fillText("MENCOPET...", 0, -25);
+      ctx.restore();
+    }
+
     ctx.fillStyle = "rgba(0, 0, 0, 0.46)";
     ctx.beginPath();
     ctx.ellipse(2, 4, 12.5, 10.5, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.rotate(p.angle);
+    if (p.isSneaking) {
+      ctx.scale(0.92, 0.92);
+    }
 
     const swing = p.isMoving ? Math.sin(p.walkPhase) : 0;
 
@@ -3265,7 +4974,7 @@
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#0d101a";
+    ctx.fillStyle = state.diamondCollected && state.heavyDiamond ? "#0284c7" : "#0d101a";
     roundRect(ctx, -8.5, -5.5, 5.5, 11, 2.2);
     ctx.fill();
     ctx.restore();
@@ -3386,8 +5095,23 @@
   }
 
   function drawGuard(g) {
+    const isThermal = g.type === "thermal";
+    const isWarden = g.type === "warden" || g.hasKeycard;
+
     ctx.save();
     ctx.translate(g.x, g.y);
+
+    // Lingkaran radius copet halus di sekitar Kepala Sekuriti pembawa Keycard
+    if (g.hasKeycard && !state.hasKeycard) {
+      const pulse = 0.5 + 0.5 * Math.sin(state.animClock * 5);
+      ctx.strokeStyle = `rgba(251, 191, 36, ${0.22 + pulse * 0.22})`;
+      ctx.lineWidth = 1.3;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
     ctx.fillStyle = "rgba(0, 0, 0, 0.46)";
     ctx.beginPath();
@@ -3396,7 +5120,8 @@
 
     ctx.rotate(g.angle);
 
-    const stride = g.waitTimer > 0 || state.editorActive ? 0 : Math.sin(g.walkPhase);
+    const stride =
+      g.waitTimer > 0 || state.editorActive ? 0 : Math.sin(g.walkPhase);
 
     ctx.fillStyle = "#090d16";
     roundRect(ctx, stride * 5.5 - 2, -9.2, 8, 4.6, 2);
@@ -3404,73 +5129,105 @@
     roundRect(ctx, -stride * 5.5 - 2, 4.6, 8, 4.6, 2);
     ctx.fill();
 
-    ctx.fillStyle = "#1d3b6e";
+    const sleeveCol = isThermal ? "#2e1065" : isWarden ? "#7f1d1d" : "#1d3b6e";
+    const coatCol = isThermal ? "#1e1b4b" : isWarden ? "#5b1320" : "#172e57";
+    const borderCol = isThermal ? "#c084fc" : isWarden ? "#fbbf24" : "#3b66a8";
+
+    ctx.fillStyle = sleeveCol;
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 1;
     roundRect(ctx, -stride * 4 - 3, -13.5, 8.5, 4.8, 2.2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#1d3b6e";
     roundRect(ctx, 1, 7.2, 10.5, 5, 2.2);
     ctx.fill();
     ctx.stroke();
 
+    // Senter Taktis
     ctx.fillStyle = "#0f172a";
     roundRect(ctx, 8.5, 4.5, 7.5, 3.8, 1.2);
     ctx.fill();
-    ctx.fillStyle = "#fef08a";
+    ctx.fillStyle = isThermal ? "#d8b4fe" : "#fef08a";
     ctx.fillRect(15, 4.8, 2, 3.2);
 
-    ctx.fillStyle = "#172e57";
-    ctx.strokeStyle = state.panicMode ? "#f87171" : "#3b66a8";
+    // Tubuh Seragam
+    ctx.fillStyle = coatCol;
+    ctx.strokeStyle = state.panicMode ? "#f87171" : borderCol;
     ctx.lineWidth = 1.5;
     roundRect(ctx, -8, -11.2, 15.5, 22.4, 7);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#fbbf24";
+    // Kartu Keycard Emas Berkilau di Pinggang Belakang Kepala Sekuriti
+    if (g.hasKeycard && !state.hasKeycard) {
+      ctx.save();
+      ctx.shadowColor = "#fbbf24";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#fbbf24";
+      roundRect(ctx, -12.5, -4.5, 5, 9, 1.5);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Epaulet bahu & lencana
+    ctx.fillStyle = isThermal ? "#c084fc" : "#fbbf24";
     ctx.fillRect(-1.5, -10.2, 3, 2.2);
     ctx.fillRect(-1.5, 8.0, 3, 2.2);
     ctx.beginPath();
     ctx.arc(4.8, -4.5, 1.9, 0, Math.PI * 2);
     ctx.fill();
 
+    // Topi Pet Sekuriti
     ctx.fillStyle = "#050811";
     ctx.beginPath();
     ctx.ellipse(5.8, 0, 5.2, 6.2, 0, -Math.PI * 0.55, Math.PI * 0.55);
     ctx.fill();
 
-    ctx.fillStyle = "#0f1f3d";
-    ctx.strokeStyle = "#3b66a8";
+    ctx.fillStyle = isThermal ? "#0f0720" : isWarden ? "#3f0d16" : "#0f1f3d";
+    ctx.strokeStyle = borderCol;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.arc(0.5, 0, 7.6, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    ctx.fillStyle = "#fbbf24";
-    ctx.beginPath();
-    ctx.arc(5.5, 0, 1.8, 0, Math.PI * 2);
-    ctx.fill();
+    // Kacamata Thermal Ungu Menyala untuk Unit Thermal
+    if (isThermal) {
+      ctx.shadowColor = "#c084fc";
+      ctx.shadowBlur = 8;
+      ctx.fillStyle = "#d8b4fe";
+      roundRect(ctx, 5, -5, 3, 10, 1.2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+    } else {
+      ctx.fillStyle = "#fbbf24";
+      ctx.beginPath();
+      ctx.arc(5.5, 0, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     ctx.restore();
 
+    // Indikator Status di Atas Kepala Penjaga (?, !, KEY)
+    ctx.save();
+    ctx.font = "900 12px 'Consolas', monospace";
+    ctx.textAlign = "center";
     if (g.inSmoke) {
-      ctx.save();
-      ctx.font = "800 12px 'Consolas', monospace";
-      ctx.textAlign = "center";
       ctx.fillStyle = "#cbd5e1";
-      ctx.fillText("?", g.x, g.y - 18);
-      ctx.restore();
+      ctx.fillText("?", g.x, g.y - 19);
+    } else if (g.aiState === "investigate" || g.suspicion > 0.15) {
+      ctx.fillStyle = "#fde047";
+      ctx.fillText("?", g.x, g.y - 19);
     } else if (state.panicMode && !state.editorActive) {
-      ctx.save();
-      ctx.font = "900 12px 'Consolas', monospace";
-      ctx.textAlign = "center";
       ctx.fillStyle = "#f87171";
-      ctx.fillText("!", g.x, g.y - 18);
-      ctx.restore();
+      ctx.fillText("!", g.x, g.y - 19);
+    } else if (g.hasKeycard && !state.hasKeycard) {
+      ctx.font = "800 8.5px 'Consolas', monospace";
+      ctx.fillStyle = "#fde047";
+      ctx.fillText("KEY", g.x, g.y - 19);
     }
+    ctx.restore();
   }
 
   function roundRect(context, x, y, w, h, r) {
@@ -3484,7 +5241,7 @@
   }
 
   // =========================================================
-  // UPDATE HUD ATAS & TOMBOL TOUCH
+  // UPDATE HUD ATAS
   // =========================================================
   function formatTime(sec) {
     const mins = Math.floor(sec / 60);
@@ -3497,25 +5254,74 @@
     )}.${tenths}`;
   }
 
+  function buildDynamicObjectiveText() {
+    if (state.editorActive) return "MODE DESAIN KANVAS AKTIF";
+    if (state.diamondCollected) {
+      return state.heavyDiamond
+        ? "STATUS: Berlian Berat Diamankan — Segera menuju Pintu Keluar"
+        : "STATUS: Berlian Diamankan — Segera menuju Pintu Keluar";
+    }
+
+    const parts = [];
+    if (state.codeTerminals.length > 0) {
+      const codeStr = state.codeTerminals
+        .map((t) => (t.collected ? `[${t.digit}]` : "[?]"))
+        .join("");
+      parts.push(`PIN: ${codeStr}`);
+    }
+
+    if (
+      (state.vaultDoor && state.vaultDoor.requiresKeycard) ||
+      state.guards.some((g) => g.hasKeycard)
+    ) {
+      parts.push(state.hasKeycard ? "KEYCARD: TERAMBIL" : "TARGET: Copet Keycard");
+    }
+
+    if (state.acousticFloor) {
+      parts.push(
+        state.player.isSneaking || state.player.onCarpet
+          ? "AKUSTIK: SENYAP"
+          : "AKUSTIK: BERISIK (Gunakan Shift / Karpet)"
+      );
+    }
+
+    if (state.fogOfWar) {
+      parts.push("PERINGATAN: Senter Ungu Thermal Menembus Kardus");
+    }
+
+    if (parts.length > 0) return parts.join("   |   ");
+    const lvl = getActiveLevelDef();
+    return lvl.objectiveText || "OBJEKTIF: Ambil Berlian lalu menuju Pintu Keluar";
+  }
+
   function updateHUD() {
     const lvl = getActiveLevelDef();
+    const isHard = !!lvl.hardMode;
+
+    hudDifficultyTag.className = `diff-tag ${isHard ? "hard" : "normal"}`;
+    hudDifficultyTag.textContent = isHard ? "ACT II · HARD VAULT" : "ACT I · GALLERY";
+
     if (state.editorActive) {
       hudLevel.textContent = "EDIT";
-      hudLevelName.textContent = "Custom Room";
+      hudLevelName.textContent = `${state.worldW}x${state.worldH}`;
     } else if (state.isCustomPlaytest) {
       hudLevel.textContent = "CUSTOM";
-      hudLevelName.textContent = lvl.name || "Custom Heist";
+      hudLevelName.textContent = lvl.name || "Custom Vault";
     } else {
-      hudLevel.textContent = `${state.levelIndex + 1} / ${LEVELS.length}`;
+      hudLevel.textContent = `${String(state.levelIndex + 1).padStart(
+        2,
+        "0"
+      )} / ${String(LEVELS.length).padStart(2, "0")}`;
       hudLevelName.textContent = lvl.name;
     }
 
+    hudObjective.textContent = buildDynamicObjectiveText();
     hudTimer.textContent = formatTime(state.levelTime);
 
     const best = records.levels[getActiveLevelKey()];
     if (typeof best === "number") {
       hudBestTime.className = "hud-best has-record mono";
-      hudBestTime.textContent = `★ BEST ${formatTime(best)}`;
+      hudBestTime.textContent = `BEST ${formatTime(best)}`;
     } else {
       hudBestTime.className = "hud-best mono";
       hudBestTime.textContent = "BEST --:--.-";
@@ -3523,17 +5329,16 @@
 
     if (state.panicMode) {
       hudDiamond.className = "hud-badge panic";
-      hudDiamondText.textContent = "PANIC! → EXIT!";
+      hudDiamondText.textContent = "PANIC -> EXIT";
     } else if (state.diamondCollected) {
       hudDiamond.className = "hud-badge secured";
-      hudDiamondText.textContent = "DIAMANKAN → EXIT!";
+      hudDiamondText.textContent = "DIAMANKAN -> EXIT";
     } else {
       hudDiamond.className = "hud-badge locked";
       hudDiamondText.textContent = "BELUM DIAMBIL";
     }
 
     const p = state.player;
-    // Status Smoke Bomb di HUD & Tombol Sentuh
     if (state.smokeClouds.length > 0) {
       const rem = state.smokeClouds[0].timer;
       hudSmoke.className = "hud-smoke active";
@@ -3549,7 +5354,6 @@
     touchSmokeBadge.textContent = String(p.smokeCharges);
     btnTouchSmoke.classList.toggle("empty", p.smokeCharges <= 0);
 
-    // Status Mode Kardus di HUD & Tombol Sentuh
     if (p.boxState === "ready") {
       hudBoxStatus.className = "hud-meter-text ready";
       hudBoxStatus.textContent = "SIAP [SPASI]";

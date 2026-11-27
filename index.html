@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Shadow Thief — 2D Stealth Game</title>
+  <title>Shadow Thief — Tactical Stealth Heist</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -11,28 +11,34 @@
     <!-- Top HUD -->
     <header class="hud" aria-label="Status Permainan">
       <div class="hud-item">
-        <span class="hud-label">LEVEL</span>
+        <div class="hud-label-row">
+          <span class="hud-label">TAHAP OPERASI</span>
+          <span id="hudDifficultyTag" class="diff-tag normal">ACT I · GALLERY</span>
+        </div>
         <div class="hud-level-row">
-          <span id="hudLevel" class="hud-value">1 / 5</span>
+          <span id="hudLevel" class="hud-value mono">01 / 10</span>
           <span id="hudLevelName" class="hud-subvalue">The Lobby</span>
         </div>
+        <span id="hudObjective" class="hud-objective">OBJEKTIF: Ambil Berlian lalu menuju Pintu Keluar</span>
       </div>
 
       <div class="hud-item">
-        <span class="hud-label">WAKTU LEVEL</span>
+        <span class="hud-label">WAKTU TAHAP</span>
         <span id="hudTimer" class="hud-value mono">00:00.0</span>
         <span id="hudBestTime" class="hud-best mono">BEST --:--.-</span>
       </div>
 
       <div class="hud-item hud-diamond-box">
-        <span class="hud-label">TARGET &amp; ITEM</span>
+        <span class="hud-label">TARGET &amp; GADGET</span>
         <div class="hud-badges-stack">
           <span id="hudDiamond" class="hud-badge locked">
             <span class="diamond-dot"></span>
-            <span id="hudDiamondText">BELUM DIAMBIL</span>
+            <span id="hudDiamondText">TERKUNCI</span>
           </span>
-          <span id="hudSmoke" class="hud-smoke ready" title="Tekan E untuk melempar Smoke Bomb">
-            💨 SMOKE: <strong id="hudSmokeText">1x [E]</strong>
+          <span id="hudSmoke" class="hud-smoke ready" title="Tekan E untuk menggunakan Smoke Bomb">
+            <span class="status-dot"></span>
+            <span>SMOKE</span>
+            <strong id="hudSmokeText">1x [E]</strong>
           </span>
         </div>
       </div>
@@ -49,55 +55,95 @@
 
       <div class="hud-item hud-actions-col">
         <button id="btnEditor" class="btn-tool" type="button" title="Buka / Tutup Level Editor">
-          🛠️ <span id="editorBtnLabel">EDITOR</span>
+          <span id="editorBtnLabel">EDITOR</span>
         </button>
         <button id="btnMute" class="btn-mute" type="button" title="Mute / Unmute Suara (M)" aria-label="Toggle Suara">
-          <span id="muteIcon" class="mute-icon">🔊</span>
-          <span id="muteLabel" class="mute-label">ON</span>
+          <span class="audio-indicator" id="muteDot"></span>
+          <span id="muteLabel" class="mute-label">AUDIO ON</span>
         </button>
       </div>
     </header>
 
+    <!-- 1-10 Stage Progression Bar -->
+    <nav id="levelSelectorBar" class="level-bar" aria-label="Progres Tahap 1 sampai 10">
+      <div class="lvl-group">
+        <span class="lvl-group-lbl">PROGRES TAHAP (1 - 10):</span>
+        <div id="stageProgressionTrack" class="lvl-pills"></div>
+      </div>
+      <div class="lvl-legend">
+        <span class="legend-item"><i class="leg-dot done"></i>Selesai</span>
+        <span class="legend-item"><i class="leg-dot current"></i>Aktif</span>
+        <span class="legend-item"><i class="leg-dot locked"></i>Terkunci</span>
+      </div>
+    </nav>
+
     <!-- Interactive Level Editor Panel -->
     <section id="editorPanel" class="editor-panel hidden" aria-label="Level Editor">
       <div class="editor-tools-row">
-        <button class="ed-tool active" data-tool="wall" type="button">🧱 Dinding</button>
-        <button class="ed-tool" data-tool="carpet" type="button">🟥 Karpet</button>
-        <button class="ed-tool" data-tool="start" type="button">🕵️ Start</button>
-        <button class="ed-tool" data-tool="exit" type="button">🚪 Exit</button>
-        <button class="ed-tool" data-tool="diamond" type="button">💎 Berlian</button>
-        <button class="ed-tool" data-tool="guard" type="button">👮 Penjaga</button>
-        <button class="ed-tool" data-tool="cctv" type="button">📹 CCTV</button>
-        <button class="ed-tool" data-tool="laser_timed" type="button">⚡ Laser Waktu</button>
-        <button class="ed-tool" data-tool="switch_laser" type="button">🔘 Saklar+Laser</button>
-        <button class="ed-tool danger" data-tool="erase" type="button">🗑️ Hapus</button>
+        <button class="ed-tool active" data-tool="wall" type="button">Dinding</button>
+        <button class="ed-tool" data-tool="carpet" type="button">Karpet</button>
+        <button class="ed-tool" data-tool="start" type="button">Titik Start</button>
+        <button class="ed-tool" data-tool="exit" type="button">Pintu Exit</button>
+        <button class="ed-tool" data-tool="diamond" type="button">Berlian</button>
+        <button class="ed-tool" data-tool="guard" type="button">Penjaga</button>
+        <button class="ed-tool" data-tool="thermal" type="button">Penjaga Thermal</button>
+        <button class="ed-tool" data-tool="cctv" type="button">Kamera CCTV</button>
+        <button class="ed-tool" data-tool="laser_timed" type="button">Laser Waktu</button>
+        <button class="ed-tool" data-tool="switch_laser" type="button">Saklar + Laser</button>
+        <button class="ed-tool danger" data-tool="erase" type="button">Hapus Objek</button>
       </div>
       <div class="editor-actions-row">
-        <span id="editorHint" class="editor-hint">Klik &amp; seret di kanvas untuk menggambar dinding. Klik kanan objek untuk menghapus.</span>
+        <span id="editorHint" class="editor-hint">Klik dan seret di kanvas untuk menggambar dinding. Klik kanan objek untuk menghapus.</span>
         <div class="editor-btns">
           <label class="ed-check" title="Penjaga +30% lebih cepat saat berlian diambil">
-            <input id="chkEditorPanic" type="checkbox" /> Panic
+            <input id="chkEditorPanic" type="checkbox" /> Panic Mode
           </label>
-          <button id="btnEditorPlay" class="ed-action play" type="button">▶️ Uji Main</button>
-          <button id="btnEditorSave" class="ed-action" type="button">💾 Simpan</button>
-          <button id="btnEditorTemplate" class="ed-action" type="button" title="Salin level aktif sebagai bahan edit">📋 Salin Lvl</button>
-          <button id="btnEditorClear" class="ed-action" type="button">🧹 Bersihkan</button>
+          <button id="btnEditorPlay" class="ed-action play" type="button">Uji Main</button>
+          <button id="btnEditorSave" class="ed-action" type="button">Simpan</button>
+          <button id="btnEditorTemplate" class="ed-action" type="button" title="Salin level aktif sebagai bahan edit">Salin Tahap</button>
+          <button id="btnEditorClear" class="ed-action" type="button">Reset Kanvas</button>
         </div>
       </div>
     </section>
 
     <!-- Banner saat sedang Playtest Custom Level -->
     <div id="playtestBar" class="playtest-bar hidden">
-      <span>🧪 Mode Uji Coba Custom Level</span>
+      <span>MODE UJI COBA CUSTOM LEVEL</span>
       <div class="playtest-btns">
-        <button id="btnBackToEdit" class="ed-action play" type="button">✏️ Kembali Edit</button>
-        <button id="btnExitEditor" class="ed-action" type="button">Keluar ke Campaign</button>
+        <button id="btnBackToEdit" class="ed-action play" type="button">Kembali Edit</button>
+        <button id="btnExitEditor" class="ed-action" type="button">Kembali ke Campaign</button>
       </div>
     </div>
 
-    <!-- Game Stage (800x600 Canvas) -->
+    <!-- Full-Screen Single-Screen Game Stage (1600x900) -->
     <div class="canvas-container">
-      <canvas id="gameCanvas" width="800" height="600"></canvas>
+      <canvas id="gameCanvas" width="1600" height="900"></canvas>
+
+      <!-- Interactive Vault PIN Keypad Modal (Level 6 & 10) -->
+      <div id="keypadModal" class="keypad-modal hidden" role="dialog" aria-label="Keypad Brankas">
+        <div class="keypad-card">
+          <div class="keypad-header">
+            <span class="keypad-title">TERMINAL OTORISASI BRANKAS</span>
+            <button id="btnCloseKeypad" class="keypad-close" type="button">TUTUP</button>
+          </div>
+          <div id="keypadCodeHint" class="keypad-hint mono">KODE DITEMUKAN: ? - ? - ?</div>
+          <div id="keypadScreen" class="keypad-screen mono">_ _ _</div>
+          <div class="keypad-grid">
+            <button class="kp-btn" data-digit="1" type="button">1</button>
+            <button class="kp-btn" data-digit="2" type="button">2</button>
+            <button class="kp-btn" data-digit="3" type="button">3</button>
+            <button class="kp-btn" data-digit="4" type="button">4</button>
+            <button class="kp-btn" data-digit="5" type="button">5</button>
+            <button class="kp-btn" data-digit="6" type="button">6</button>
+            <button class="kp-btn" data-digit="7" type="button">7</button>
+            <button class="kp-btn" data-digit="8" type="button">8</button>
+            <button class="kp-btn" data-digit="9" type="button">9</button>
+            <button id="btnKeypadClear" class="kp-btn action" type="button">CLR</button>
+            <button class="kp-btn" data-digit="0" type="button">0</button>
+            <button id="btnKeypadAuto" class="kp-btn auto" type="button" title="Isi cepat jika semua angka sudah ditemukan">AUTO</button>
+          </div>
+        </div>
+      </div>
 
       <!-- Kontrol Layar Sentuh (Joystick Virtual & Tombol Aksi untuk HP/Tablet) -->
       <div id="touchControls" class="touch-controls hidden" aria-label="Kontrol Layar Sentuh">
@@ -108,13 +154,14 @@
         </div>
 
         <div class="touch-actions">
+          <button id="btnTouchSneak" class="touch-btn sneak" type="button">
+            <span class="touch-lbl">ENDAP</span>
+          </button>
           <button id="btnTouchSmoke" class="touch-btn smoke" type="button">
-            <span class="touch-icon">💨</span>
             <span class="touch-lbl">SMOKE</span>
             <span id="touchSmokeBadge" class="touch-count">1</span>
           </button>
           <button id="btnTouchBox" class="touch-btn box" type="button">
-            <span class="touch-icon">📦</span>
             <span id="touchBoxLbl" class="touch-lbl">KARDUS</span>
           </button>
         </div>
@@ -123,9 +170,9 @@
       <!-- Victory Modal -->
       <div id="victoryOverlay" class="overlay hidden" role="dialog" aria-modal="true">
         <div class="overlay-card">
-          <div class="overlay-tag">MISI BERHASIL</div>
+          <div class="overlay-tag">OPERASI SELESAI</div>
           <h1>SHADOW THIEF</h1>
-          <p class="overlay-desc">Semua 5 brankas museum berhasil dibobol tanpa jejak!</p>
+          <p class="overlay-desc">Seluruh 10 tahap infiltrasi museum dan brankas berhasil diselesaikan.</p>
           <div class="stats-row three-cols">
             <div class="stat-box">
               <span class="stat-label">TOTAL WAKTU</span>
@@ -141,7 +188,7 @@
             </div>
           </div>
           <div id="bestTimesList" class="best-times-list"></div>
-          <button id="btnReplay" class="btn-primary" type="button">Main Lagi [SPASI]</button>
+          <button id="btnReplay" class="btn-primary" type="button">Main Lagi dari Tahap 1 [SPASI]</button>
         </div>
       </div>
     </div>
@@ -149,16 +196,16 @@
     <!-- Controls Footer -->
     <footer class="controls-bar">
       <span><kbd>WASD</kbd>/<kbd>Panah</kbd> Gerak</span>
-      <span class="sep">•</span>
-      <span><kbd>Spasi</kbd> Kardus</span>
-      <span class="sep">•</span>
+      <span class="sep">/</span>
+      <span><kbd>Shift</kbd> Endap Senyap</span>
+      <span class="sep">/</span>
+      <span><kbd>Spasi</kbd> Mode Kardus</span>
+      <span class="sep">/</span>
       <span><kbd>E</kbd> Smoke Bomb</span>
-      <span class="sep">•</span>
-      <span><kbd>1</kbd>–<kbd>5</kbd> Level</span>
-      <span class="sep">•</span>
-      <span><kbd>R</kbd> Reset</span>
-      <span class="sep">•</span>
-      <button id="btnToggleTouch" class="btn-touch-toggle" type="button">📱 Kontrol HP: AUTO</button>
+      <span class="sep">/</span>
+      <span><kbd>R</kbd> Ulang Tahap</span>
+      <span class="sep">/</span>
+      <button id="btnToggleTouch" class="btn-touch-toggle" type="button">KONTROL SENTUH: AUTO</button>
     </footer>
   </main>
 

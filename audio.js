@@ -713,6 +713,143 @@
         osc.stop(t + 0.3);
       });
     }
+
+    // 8. Penjaga Curiga "?" (Nada naik singkat ala stealth alert lembut)
+    playSuspicionPing() {
+      if (!this.ensureContext() || this.muted) return;
+      const now = this.ctx.currentTime;
+      if (this._lastSuspicionAt && now - this._lastSuspicionAt < 0.45) return;
+      this._lastSuspicionAt = now;
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(698.46, now + 0.12);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.17, now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.18);
+    }
+
+    // 9. Beep Terminal Kode PIN / Tombol Keypad Brankas
+    playKeypadBeep(pitchMul = 1.0) {
+      if (!this.ensureContext() || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(980 * pitchMul, now);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(0.15, now + 0.006);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.085);
+    }
+
+    // 10. Pintu Brankas Baja Terbuka (Dentuman kunci hidrolik berat)
+    playVaultUnlock() {
+      if (!this.ensureContext() || this.muted) return;
+      const now = this.ctx.currentTime;
+
+      // Nada konfirmasi akses diterima
+      [880, 1174.66].forEach((f, i) => {
+        const t = now + i * 0.07;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = "triangle";
+        o.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        o.connect(g);
+        g.connect(this.sfxGain);
+        o.start(t);
+        o.stop(t + 0.15);
+      });
+
+      // Suara gerendel baja berat bergeser
+      const bolt = this.ctx.createOscillator();
+      const bGain = this.ctx.createGain();
+      bolt.type = "sawtooth";
+      bolt.frequency.setValueAtTime(115, now + 0.14);
+      bolt.frequency.linearRampToValueAtTime(68, now + 0.42);
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(360, now + 0.14);
+
+      bGain.gain.setValueAtTime(0.24, now + 0.14);
+      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+
+      bolt.connect(lp);
+      lp.connect(bGain);
+      bGain.connect(this.sfxGain);
+      bolt.start(now + 0.14);
+      bolt.stop(now + 0.47);
+    }
+
+    // 11. Mencopet Keycard Berhasil (Gesekan cepat + kilau kartu emas)
+    playPickpocketSuccess() {
+      if (!this.ensureContext() || this.muted) return;
+      const now = this.ctx.currentTime;
+
+      if (this.noiseBuffer) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const hp = this.ctx.createBiquadFilter();
+        hp.type = "bandpass";
+        hp.frequency.setValueAtTime(2200, now);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.14, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+        src.connect(hp);
+        hp.connect(g);
+        g.connect(this.sfxGain);
+        src.start(now, 0.1, 0.08);
+      }
+
+      [1318.5, 1760.0].forEach((f, i) => {
+        const t = now + 0.04 + i * 0.055;
+        const o = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        o.type = "sine";
+        o.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.18, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        o.connect(g);
+        g.connect(this.sfxGain);
+        o.start(t);
+        o.stop(t + 0.24);
+      });
+    }
+
+    // 12. Detak Hitung Mundur Saklar Berwaktu (Tik-Tok)
+    playCountdownTick(urgent = false) {
+      if (!this.ensureContext() || this.muted) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(urgent ? 1240 : 860, now);
+      osc.frequency.exponentialRampToValueAtTime(320, now + 0.03);
+
+      gain.gain.setValueAtTime(urgent ? 0.11 : 0.065, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.035);
+
+      osc.connect(gain);
+      gain.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.04);
+    }
   }
 
   window.ShadowAudio = new SoundEngine();
